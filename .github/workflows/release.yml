@@ -27,9 +27,26 @@ jobs:
         run: python3 scripts/package.py
       - name: Fresh-install smoke test (headless Firefox)
         run: node scripts/smoke.mjs
+      - name: Checksums
+        run: cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Release notes from CHANGELOG.md
-        run: awk -v v="## $VERSION" '$0 == v {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+        run: |
+          awk -v v="## $VERSION" '$0 == v {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+          grep -q . notes.md || { echo "CHANGELOG.md has no '## $VERSION' section"; exit 1; }
+          # CHANGELOG.md links to files in the repository; on the release page they need a full address.
+          sed -E -i "s|\]\(([^):#][^):]*)\)|](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/\1)|g" notes.md
+          cat >> notes.md <<'EOF'
+
+          ### Install
+
+          - **Chrome, Brave, Edge:** download `reply-radar-chrome-__VERSION__.zip`, unzip it, then open `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked**.
+          - **Firefox 140 or newer:** download `reply-radar-firefox-__VERSION__.zip`, open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on**.
+
+          The [README](https://github.com/__REPO__#install) has the full steps, including how to keep it installed in Firefox. `SHA256SUMS.txt` lists each file's checksum.
+          EOF
+          sed -i "s|__VERSION__|$VERSION|g; s|__REPO__|$GITHUB_REPOSITORY|g" notes.md
+          cat notes.md
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Reply Radar $VERSION" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --title "Reply Radar $VERSION" --notes-file notes.md
