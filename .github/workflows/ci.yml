@@ -42,7 +42,8 @@ jobs:
         run: |
           mkdir -p build/firefox
           unzip -q dist/reply-radar-firefox-*.zip -d build/firefox
-          npx --yes web-ext@8 lint --source-dir build/firefox
+          # --self-hosted: the add-on is signed as unlisted and updates itself from GitHub (update_url).
+          npx --yes web-ext@8 lint --self-hosted --source-dir build/firefox
       - name: Fresh-install smoke test (headless Firefox)
         run: |
           firefox --version

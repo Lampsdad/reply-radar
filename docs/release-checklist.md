@@ -25,7 +25,7 @@ Create a new profile) so nothing from your own install carries over. Ideally sig
 account other than the one you develop with, or ask someone else to run through this.
 
 Install the ZIP the release will ship (from the CI run's artifacts or `dist/`), the way the README
-says: unzip it and **Load unpacked** in Chrome or Brave; **Load Temporary Add-on** in Firefox.
+says: unzip it and **Load unpacked** in Chrome or Brave. In Firefox, load the ZIP with **Load Temporary Add-on** (`about:debugging`); the signed `.xpi` only exists once the release is published.
 
 **First run**
 
@@ -59,4 +59,11 @@ If anything fails, open an issue with the browser, its version, and what you saw
 ## 3. Tag the release
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#releasing-maintainers): update `CHANGELOG.md`, set the version in
-`manifest.json` and `package.json`, then push a `vX.Y.Z` tag. The Release workflow publishes the ZIPs.
+`manifest.json` and `package.json`, then push a `vX.Y.Z` tag. The Release workflow has Mozilla sign the
+Firefox add-on and publishes the `.xpi`, the ZIPs and `updates.json`.
+
+## 4. After publishing
+
+- [ ] The release has `reply-radar-firefox-X.Y.Z.xpi`, both ZIPs, `updates.json` and `SHA256SUMS.txt`.
+- [ ] In Firefox, drag the `.xpi` into a window: it installs without a warning about an unverified add-on, and is still there after a restart.
+- [ ] `about:addons` → gear menu → **Check for Updates** finishes without an error. A Firefox with the previous version installs this one.

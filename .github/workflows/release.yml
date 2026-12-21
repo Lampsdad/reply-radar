@@ -1,7 +1,13 @@
 name: Release
 
-# Push a tag such as v1.6.0 (matching manifest.json) to build the ZIPs and publish a GitHub release
-# with them attached. The release notes are that version's section of CHANGELOG.md.
+# Push a tag such as v1.6.1 (matching manifest.json) to build the ZIPs, have Mozilla sign the Firefox
+# add-on, and publish a GitHub release with all of them attached. The release notes are that version's
+# section of CHANGELOG.md.
+#
+# Signing uses the repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET (API credentials from
+# https://addons.mozilla.org/developers/addon/api/key/). The add-on is signed as unlisted: it isn't in
+# Mozilla's store, but the signed .xpi installs permanently and updates itself from this repository's
+# latest release (manifest.json's update_url points at the updates.json attached below).
 on:
   push:
     tags: ['v*']
@@ -27,8 +33,31 @@ jobs:
         run: python3 scripts/package.py
       - name: Fresh-install smoke test (headless Firefox)
         run: node scripts/smoke.mjs
+      - name: Sign the Firefox add-on (unlisted, by addons.mozilla.org)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          mkdir -p build/firefox build/signed
+          unzip -q "dist/reply-radar-firefox-$VERSION.zip" -d build/firefox
+          # Mozilla usually signs within minutes; wait up to 30.
+          npx --yes web-ext@8 sign --channel unlisted --source-dir build/firefox --artifacts-dir build/signed --approval-timeout 1800000
+          XPI=$(find build/signed -name '*.xpi' | head -n 1)
+          test -n "$XPI" || { echo "Mozilla returned no signed file"; exit 1; }
+          mv "$XPI" "dist/reply-radar-firefox-$VERSION.xpi"
+      - name: Firefox update manifest
+        run: |
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const m = require("./manifest.json"), v = m.version, repo = process.env.GITHUB_REPOSITORY;
+            const file = `reply-radar-firefox-${v}.xpi`;
+            const hash = crypto.createHash("sha256").update(fs.readFileSync(`dist/${file}`)).digest("hex");
+            const updates = [{ version: v, update_link: `https://github.com/${repo}/releases/download/v${v}/${file}`, update_hash: `sha256:${hash}` }];
+            fs.writeFileSync("dist/updates.json", JSON.stringify({ addons: { [m.browser_specific_settings.gecko.id]: { updates } } }, null, 2) + "\n");
+          '
+          cat dist/updates.json
       - name: Checksums
-        run: cd dist && sha256sum *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd dist && sha256sum *.xpi *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Release notes from CHANGELOG.md
         run: |
           awk -v v="## $VERSION" '$0 == v {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
@@ -40,13 +69,13 @@ jobs:
           ### Install
 
           - **Chrome, Brave, Edge:** download `reply-radar-chrome-__VERSION__.zip`, unzip it, then open `chrome://extensions`, turn on **Developer mode** and choose **Load unpacked**.
-          - **Firefox 140 or newer:** download `reply-radar-firefox-__VERSION__.zip`, open `about:debugging#/runtime/this-firefox` and choose **Load Temporary Add-on**.
+          - **Firefox 140 or newer:** download `reply-radar-firefox-__VERSION__.xpi` and drag it into a Firefox window (or **about:addons** → gear menu → **Install Add-on From File…**). It's signed by Mozilla, stays installed and updates itself.
 
-          The [README](https://github.com/__REPO__#install) has the full steps, including how to keep it installed in Firefox. `SHA256SUMS.txt` lists each file's checksum.
+          The [README](https://github.com/__REPO__#install) has the full steps. `SHA256SUMS.txt` lists each file's checksum; `updates.json` is what Firefox reads to find new versions.
           EOF
           sed -i "s|__VERSION__|$VERSION|g; s|__REPO__|$GITHUB_REPOSITORY|g" notes.md
           cat notes.md
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --title "Reply Radar $VERSION" --notes-file notes.md
+        run: gh release create "$GITHUB_REF_NAME" dist/*.xpi dist/*.zip dist/updates.json dist/SHA256SUMS.txt --title "Reply Radar $VERSION" --notes-file notes.md

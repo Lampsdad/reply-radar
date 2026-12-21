@@ -46,11 +46,11 @@ Keep the folder where it is: the browser loads the extension from it. To update,
 
 ### Firefox (140 or newer)
 
-1. Download `reply-radar-firefox-<version>.zip` from the [latest release](https://github.com/Lampsdad/reply-radar/releases/latest).
-2. Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…** and pick the ZIP.
-3. If Firefox asks, allow the extension on `x.com` (check `about:addons` → **Reply Radar for X** → **Permissions** if it doesn't run).
+1. Download `reply-radar-firefox-<version>.xpi` from the [latest release](https://github.com/Lampsdad/reply-radar/releases/latest).
+2. Drag the file into a Firefox window (or open `about:addons`, click the gear menu → **Install Add-on From File…** and pick it), then click **Add**.
+3. If it doesn't run on X, open `about:addons` → **Reply Radar for X** → **Permissions** and allow `x.com`.
 
-A temporary add-on lasts until Firefox restarts. To keep it installed, the ZIP has to be signed by Mozilla: upload it to the [Add-on Developer Hub](https://addons.mozilla.org/developers/), choose **On your own** (unlisted, self-distributed), and install the signed `.xpi` from `about:addons` → gear menu → **Install Add-on From File…**. See Mozilla's [self-distribution guide](https://extensionworkshop.com/documentation/publish/submitting-an-add-on/#self-distribution).
+The `.xpi` is signed by Mozilla, so it stays installed, and Firefox updates it by itself when a new release comes out (`about:addons` → gear menu → **Check for Updates** checks now). The release's `.zip` is the same add-on unsigned: Firefox loads that only as a temporary add-on, until it restarts (`about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…**), which is handy for testing a change.
 
 ### From source
 
@@ -126,7 +126,7 @@ Fresh posts from bigger accounts with few replies score highest; posts whose aud
 ## Privacy
 
 - **Read-only.** Reply Radar reads the data X already sends your browser to show your timeline, profile and notifications. It makes no extra requests to X (copying a post as an image re-reads pictures X is already showing), and never posts, likes, follows or messages. The only automation is the optional import, which scrolls your own profile at a reading pace while you watch.
-- **Local.** Everything is stored in your browser's extension storage. There's no server, account, analytics or telemetry; nothing is sent anywhere. Firefox's manifest declares that no data is collected.
+- **Local.** Everything is stored in your browser's extension storage. There's no server, account, analytics or telemetry; nothing is sent anywhere. Firefox's manifest declares that no data is collected. (Firefox does check this project's GitHub releases for updates, as it does for any add-on; nothing of yours goes with that request.)
 - **Yours.** **Settings → Data → Export backup** saves everything to a JSON file; **Import backup** restores it in any supported browser. Browser storage doesn't sync between computers, so use a backup to move your data.
 - **Permissions:** `storage` and `unlimitedStorage` (for the local logs, usually a few MB), and access to `x.com` and `twitter.com` only.
 
