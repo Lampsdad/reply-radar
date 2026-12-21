@@ -1,6 +1,6 @@
 {
   "name": "reply-radar",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "description": "Browser extension that finds the X posts worth replying to and learns what grows your reach. Local-only.",
   "license": "MIT",
@@ -17,6 +17,6 @@
     "smoke": "python3 scripts/package.py && node scripts/smoke.mjs",
     "icons": "python3 scripts/make_icons.py",
     "serve": "python3 -m http.server 8765",
-    "lint:firefox": "npx --yes web-ext@8 lint --source-dir . --ignore-files \"tests/**\" \"scripts/**\" \"assets/**\" \"docs/**\" \"dist/**\" \".github/**\" package.json"
+    "lint:firefox": "npx --yes web-ext@8 lint --self-hosted --source-dir . --ignore-files \"tests/**\" \"scripts/**\" \"assets/**\" \"docs/**\" \"dist/**\" \".github/**\" package.json"
   }
 }

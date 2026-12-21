@@ -71,4 +71,6 @@ Everything is plain browser JavaScript, loaded in the order `manifest.json` list
 1. Run through [docs/release-checklist.md](docs/release-checklist.md): the automated checks, then a fresh install on live X.
 2. Move the **Unreleased** notes in `CHANGELOG.md` under a new `## x.y.z` heading, and set the same version in `manifest.json` and `package.json`.
 3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-4. The **Release** workflow runs the tests, builds both ZIPs and publishes a GitHub release with that version's changelog section as its notes.
+4. The **Release** workflow runs the tests and the smoke test, builds both ZIPs, has Mozilla sign the Firefox add-on (unlisted, using the `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` repository secrets), and publishes a GitHub release with the signed `.xpi`, both ZIPs, `updates.json` and checksums. That version's changelog section becomes the notes.
+
+Mozilla signs each version number once. If the workflow fails before the signing step, fix it, delete the tag and push it again. If it fails after signing, don't re-tag: download the signed file from the [Add-on Developer Hub](https://addons.mozilla.org/developers/addons), or release the next patch version.

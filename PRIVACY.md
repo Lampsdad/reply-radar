@@ -1,6 +1,6 @@
 # Privacy policy
 
-_Last updated: December 20, 2026_
+_Last updated: December 21, 2026_
 
 Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics.
 
@@ -24,6 +24,10 @@ You can see what it has learned on the insights page, export all of it as a JSON
 ## What it shares
 
 Nothing. Reply Radar sends no data to its developers or to anyone else. It contains no analytics, tracking, advertising or remote code. A backup file only goes where you save it.
+
+## Updates (Firefox)
+
+The signed Firefox add-on updates itself. About once a day, Firefox downloads `updates.json` from this project's latest GitHub release and, when it lists a newer version, the signed `.xpi` from the same release. GitHub sees these requests the way it sees any download (your IP address and browser); nothing from Reply Radar's data is sent. Chrome, Brave and Edge don't check for updates of an extension installed from a ZIP.
 
 ## What it does on X
 
