@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.6.1
+
+- **Firefox: install it for good.** Each release now includes `reply-radar-firefox-<version>.xpi`, signed by Mozilla. It stays installed across restarts and updates itself from the latest GitHub release, so Firefox users no longer have to load Reply Radar as a temporary add-on. The release workflow signs it (unlisted on addons.mozilla.org) and attaches the `updates.json` Firefox reads to find new versions.
+
 ## 1.6.0
 
 The first public release: a new logo, setup that suits anyone's niche, and a round of fixes from a security and reliability review.
