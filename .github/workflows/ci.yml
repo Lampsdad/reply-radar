@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test
+
+  package:
+    name: Package and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Versions match
+        run: |
+          node -e '
+            const m = require("./manifest.json"), p = require("./package.json");
+            if (m.version !== p.version) { console.error(`manifest ${m.version} != package.json ${p.version}`); process.exit(1); }
+          '
+      - name: Build the ZIPs
+        run: python3 scripts/package.py
+      - name: Lint the Firefox package (addons-linter)
+        run: |
+          mkdir -p build/firefox
+          unzip -q dist/reply-radar-firefox-*.zip -d build/firefox
+          npx --yes web-ext@8 lint --source-dir build/firefox
+      - name: Fresh-install smoke test (headless Firefox)
+        run: |
+          firefox --version
+          node scripts/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reply-radar-zips
+          path: dist/*.zip

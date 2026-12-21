@@ -1,0 +1,231 @@
+/* Reply Radar: shared look for the popup and the settings page.
+   Style: true-black flat. One ground (X's Lights-out black), surfaces one lightness step up, no borders or
+   shadows on cards, and one hue (the radar's phosphor green) that only ever marks data: the score.
+   Inter is bundled (src/fonts, SIL OFL), and so is the wordmark's monospace (a capitals-only subset of DejaVu
+   Sans Mono Bold, src/fonts/LICENSE-DejaVu.txt), so these pages make no network requests. */
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../fonts/inter-latin.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Reply Radar Mono";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/wordmark-mono.woff2") format("woff2");
+}
+
+:root {
+  color-scheme: dark;
+  --ground: #000000;
+  --surface: #111111;     /* cards: one step above the ground */
+  --hover: #1a1a1a;       /* a row under the pointer, inside a card */
+  --raised: #2a2a2a;      /* a nested well, a neutral chip */
+  --rule: #242424;        /* row rules and dividers inside a card */
+  --control: #444444;     /* outlines of inputs and secondary buttons */
+  --text: #ffffff;
+  --muted: #b4b4b4;
+  --faint: #949494;
+  --accent: #74f56a;      /* data only: the score, the main series */
+  --accent-ink: #062006;  /* text on an accent fill */
+  --positive: #74f56a;    /* the accent is green, so it is also "good" */
+  --negative: #e5566f;
+  --warning: #e5a93b;
+  --primary: #ffffff;     /* the one primary action is made primary by inversion */
+  --primary-ink: #000000;
+  --pill-positive-bg: #13290f; --pill-positive-ink: #74f56a;
+  --pill-negative-bg: #2c1a20;
+  --pill-warning-bg: #2b2414; --pill-warning-ink: #e5a93b;
+  --pill-neutral-bg: #222222; --pill-neutral-ink: #ffffff;
+  --chart-muted: #6b6b6b;
+
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-lead: 32px; --fs-kpi: 24px; --fs-title: 20px; --fs-section: 16px; --fs-body: 14px; --fs-small: 12px;
+  --radius-card: 20px; --radius-inner: 10px; --radius-chip: 8px; --radius-control: 999px;
+  --gap: 14px; --control-height: 36px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-press: 140ms; --t-hover: 180ms; --t-ui: 240ms;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 400 var(--fs-body)/20px var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+h1, h2, h3 { font-weight: 600; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--control); text-underline-offset: 0.18em; text-decoration-thickness: 0.07em; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+.num, table, .kpi-value, .score, output { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---- the mark (a radar scope with its own colours) and the wordmark ---- */
+.mark { display: block; flex: none; }
+.wordmark { font-family: "Reply Radar Mono", ui-monospace, monospace; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+
+/* ---- the score chip: one hue at falling intensity, then neutral ---- */
+.score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: var(--radius-chip);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+}
+.t-hot { background: var(--accent); color: var(--accent-ink); }
+.t-good { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.t-ok { background: var(--raised); color: var(--text); }
+.t-low { background: var(--pill-neutral-bg); color: var(--faint); }
+
+/* ---- pills: a pale tint with ink of the same hue, inside rows and beside values only ---- */
+.pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--pill-neutral-bg);
+  color: var(--pill-neutral-ink);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.pill.pos { background: var(--pill-positive-bg); color: var(--pill-positive-ink); }
+.pill.warn { background: var(--pill-warning-bg); color: var(--pill-warning-ink); }
+.good { color: var(--positive); }
+.bad { color: var(--negative); }
+
+/* ---- buttons: pills, one height per row; primary by inversion; the accent never touches them ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: var(--control-height);
+  padding: 0 16px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--t-hover) ease, transform var(--t-press) var(--ease-out);
+}
+.btn:active { transform: scale(0.97); }
+.btn.primary { border-color: transparent; background: var(--primary); color: var(--primary-ink); }
+.btn.danger { border-color: #5a2a33; color: var(--negative); }
+.btn.small { height: 30px; padding: 0 12px; font-size: 13px; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { background: var(--hover); }
+  .btn.primary:hover { background: #e6e6e6; }
+  .btn.danger:hover { background: var(--pill-negative-bg); }
+}
+
+/* a text action: ink, underlined on hover */
+.text-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.text-btn:hover { text-decoration: underline; text-underline-offset: 0.18em; }
+
+/* ---- switch: 28x16, white when on (the hue is for data, not for controls) ---- */
+.switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--control);
+  cursor: pointer;
+  transition: background-color var(--t-ui) ease;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--t-ui) var(--ease-out), background-color var(--t-ui) ease;
+}
+.switch:checked { background: var(--text); }
+.switch:checked::after { background: var(--ground); transform: translateX(12px); }
+
+/* ---- KPIs: one container split by dividers; label above value; no icons, no tiles ---- */
+.kpis {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.kpi { min-width: 0; padding: 16px 20px 18px; }
+.kpi + .kpi { box-shadow: inset 1px 0 0 var(--rule); }
+.kpi-label { color: var(--muted); font-size: var(--fs-small); line-height: 16px; }
+.kpi-value { margin-top: 6px; font-size: var(--fs-kpi); font-weight: 500; line-height: 30px; letter-spacing: -0.01em; }
+.kpi-value small { margin-left: 3px; color: var(--muted); font-size: 14px; font-weight: 400; letter-spacing: 0; }
+.kpi-note { margin-top: 4px; color: var(--faint); font-size: var(--fs-small); line-height: 16px; }
+.kpi.lead .kpi-value { font-size: var(--fs-lead); line-height: 38px; letter-spacing: -0.02em; }
+
+/* ---- tables: rules and alignment; grey sentence-case headers; numbers right-aligned in tabular figures ---- */
+table { width: 100%; border-collapse: collapse; }
+th {
+  height: 34px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+td { padding: 10px 10px; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+th:first-child, td:first-child { padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+th.num, td.num { text-align: right; white-space: nowrap; }
+td .sub { display: block; margin-top: 2px; color: var(--faint); font-size: var(--fs-small); line-height: 16px; }
+td a { text-decoration: none; }
+td a:hover { text-decoration: underline; }
+.dash { color: var(--faint); }
+
+/* ---- empty states keep their frame and say one sentence ---- */
+.empty { color: var(--muted); font-size: 13px; line-height: 20px; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
+}

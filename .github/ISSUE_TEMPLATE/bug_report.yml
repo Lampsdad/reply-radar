@@ -1,0 +1,41 @@
+name: Bug report
+description: Something in Reply Radar doesn't work as described.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please **don't paste a backup file or anything from your reply log**: it holds your own X activity. Screenshots are fine; crop out anything private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Reply Radar version
+      description: Shown on your browser's extensions page (e.g. 1.6.0).
+    validations:
+      required: true
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options: [Chrome, Brave, Firefox, Edge, Other Chromium browser]
+    validations:
+      required: true
+  - type: input
+    id: x-language
+    attributes:
+      label: X's display language
+      description: Settings → Accessibility, display and languages → Languages on X.
+      placeholder: English
+  - type: textarea
+    id: console
+    attributes:
+      label: Console messages (optional)
+      description: Open the browser console on the X tab (F12) and paste lines that mention Reply Radar.
+      render: text

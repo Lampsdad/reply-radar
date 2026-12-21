@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reply Radar</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="../shared/base.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#replies">
+        <svg class="mark" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="11.6" fill="#050f07"/><circle cx="12" cy="12" r="6.8" fill="none" stroke="#74f56a" stroke-opacity="0.3" stroke-width="0.7"/><path d="M12 12L5.07 5.07A9.8 9.8 0 0 1 7.35 3.37Z" fill="#74f56a" fill-opacity="0.1"/><path d="M12 12L7.35 3.37A9.8 9.8 0 0 1 10.02 2.4Z" fill="#74f56a" fill-opacity="0.2"/><path d="M12 12L10.02 2.4A9.8 9.8 0 0 1 12.85 2.24Z" fill="#74f56a" fill-opacity="0.28"/><path d="M12 12L12.85 2.24A9.8 9.8 0 0 1 15.62 2.89Z" fill="#74f56a" fill-opacity="0.35"/><path d="M12 12L15.62 2.89A9.8 9.8 0 0 1 18.08 4.31Z" fill="#74f56a" fill-opacity="0.42"/><path d="M12 12L18.08 4.31A9.8 9.8 0 0 1 20.03 6.38Z" fill="#74f56a" fill-opacity="0.48"/><circle cx="12" cy="12" r="10.4" fill="none" stroke="#74f56a" stroke-width="1.4"/><path d="M12 12L20.03 6.38" stroke="#74f56a" stroke-width="1.3" stroke-linecap="round"/><circle cx="14.96" cy="6.44" r="2.6" fill="#74f56a" fill-opacity="0.25"/><circle cx="14.96" cy="6.44" r="1.7" fill="#c8ffbe"/>
+        </svg>
+        <span class="wordmark">Reply Radar</span>
+      </a>
+      <nav class="views" aria-label="Views">
+        <a href="#replies" data-nav="replies">Replies</a>
+        <a href="#coaching" data-nav="coaching">Coaching</a>
+        <a href="#posts" data-nav="posts">Posts</a>
+        <a href="#targets" data-nav="targets">Targets</a>
+        <a href="#learning" data-nav="learning">Learning</a>
+      </nav>
+      <div class="bar-end">
+        <a class="btn small primary" id="import-x" data-keyed="import" target="_blank" rel="noopener" title="Opens your Replies tab on X, then your Posts tab, and scrolls back 6 months in each for you, reading the views of every reply and post and rebuilding each reply's reply-time score, including replies made in the X app. Run it again any time to bring everything up to date.">Import from X</a>
+        <a href="#settings" data-nav="settings">Settings</a>
+        <span id="subtitle" class="faint"></span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- Replies: are my replies reaching people, and do higher scores get more views? -->
+    <section class="view" id="replies" aria-labelledby="replies-h">
+      <div class="title-row">
+        <div>
+          <h1 id="replies-h">Replies</h1>
+          <p class="sub" id="replies-finding"></p>
+        </div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+      <!-- 12 columns, 14px gutter on a 1152px column: span 7 + span 5 = 666.2 + 14 + 471.8 = 1152 -->
+      <div class="grid">
+        <article class="panel span-7">
+          <h2>Views by score at reply time</h2>
+          <div id="by-score"></div>
+          <p class="note" id="learned"></p>
+        </article>
+        <article class="panel span-5">
+          <h2>Authors where your replies do best</h2>
+          <div class="table-scroll" id="top-authors"></div>
+        </article>
+      </div>
+      <!-- three peers: 3 × 374.7 + 2 × 14 = 1152 -->
+      <div class="grid" id="buckets"></div>
+      <div class="grid">
+        <article class="panel span-12">
+          <h2>Recent replies</h2>
+          <div class="table-scroll" id="recent"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Coaching: what should I change about how and when I reply? -->
+    <section class="view" id="coaching" aria-labelledby="coaching-h" hidden>
+      <div class="title-row">
+        <div>
+          <h1 id="coaching-h">Coaching</h1>
+          <p class="sub" id="coach-basis"></p>
+        </div>
+      </div>
+      <div class="grid">
+        <article class="panel span-12">
+          <h2>Reply style</h2>
+          <div class="dims" id="coach-style"></div>
+        </article>
+        <article class="panel span-12">
+          <h2>When to reply</h2>
+          <!-- your hours and days take two of three columns; your top authors take the third -->
+          <div class="when">
+            <div id="coach-time"></div>
+            <div>
+              <h3>When your top authors usually post</h3>
+              <div class="table-scroll" id="coach-authors"></div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Posts: what helps my own posts reach people? -->
+    <section class="view" id="posts" aria-labelledby="posts-h" hidden>
+      <div class="title-row">
+        <div>
+          <h1 id="posts-h">Posts and quotes</h1>
+          <p class="sub" id="posts-finding"></p>
+        </div>
+      </div>
+      <div class="kpis" id="post-kpis"></div>
+      <div class="grid">
+        <article class="panel span-12">
+          <h2>What seems to be helping your reach</h2>
+          <div class="prose cols" id="reach-summary"></div>
+          <p class="note" id="reach-basis"></p>
+        </article>
+      </div>
+      <div class="grid" id="post-formats"></div>
+      <div class="grid">
+        <article class="panel span-6">
+          <h2>Try a draft</h2>
+          <p class="muted">A rough view estimate from your own history. It stays on this page; nothing is posted or saved.</p>
+          <div class="fields draft">
+            <label class="field"><span>Format</span><select id="draft-kind"><option value="post">Original post</option><option value="quote">Quote post</option></select></label>
+            <label class="field"><span>Media</span><select id="draft-media"><option value="">None</option><option value="photo">Photo</option><option value="video">Video or GIF</option></select></label>
+            <label class="field wide"><span>Your text or quote commentary</span><textarea id="draft-text" rows="3" maxlength="25000" placeholder="Write a draft to compare its style with your past posts"></textarea></label>
+          </div>
+          <p class="estimate" id="draft-estimate" aria-live="polite"></p>
+        </article>
+        <article class="panel span-6 prose">
+          <h2>How this relates to X's algorithm</h2>
+          <p>X's public For You code combines predictions of viewer actions such as replies, reposts, quotes, reading time and negative feedback. A public like count is not one of those per-viewer predictions.</p>
+          <p>Use the engagement rates here as observable clues. This extension cannot see dwell time, private shares, recommendation impressions, negative feedback, or why X distributed a particular post. It cannot assign a percentage of reach to each signal.</p>
+          <p class="muted">Style, topics, timing and reach can change together. These comparisons are associations, not proven causes; no universal image boost, link penalty or quoting boost is assumed. Public defaults can differ from production experiments.</p>
+          <p class="muted">Sources checked October 24, 2026:
+            <a href="https://github.com/xai-org/x-algorithm" target="_blank" rel="noopener">X For You pipeline</a>,
+            <a href="https://github.com/xai-org/x-algorithm/blob/main/home-mixer/params/param.rs" target="_blank" rel="noopener">weights and probabilities</a>,
+            <a href="https://github.com/xai-org/x-algorithm/blob/main/home-mixer/scorers/value_model.rs" target="_blank" rel="noopener">scoring inputs</a>.</p>
+        </article>
+      </div>
+      <div class="grid">
+        <article class="panel span-12">
+          <h2>Recent original and quote posts</h2>
+          <div class="table-scroll" id="recent-posts"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Targets: whose posts should I be watching? -->
+    <section class="view" id="targets" aria-labelledby="targets-h" hidden>
+      <div class="title-row">
+        <div>
+          <h1 id="targets-h">Reply targets</h1>
+          <p class="sub" id="targets-sub"></p>
+        </div>
+      </div>
+      <div id="target-timelines"></div>
+      <div class="grid">
+        <article class="panel span-12">
+          <h2>Accounts</h2>
+          <div class="table-scroll" id="target-list"></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Learning: which parts of the model have learned from my data yet? -->
+    <section class="view" id="learning" aria-labelledby="learning-h" hidden>
+      <div class="title-row">
+        <div>
+          <h1 id="learning-h">Learning</h1>
+          <p class="sub" id="learning-sub"></p>
+        </div>
+      </div>
+      <!-- two stacked pairs of cards whose columns end close to level -->
+      <div class="grid" id="learn-cards"></div>
+      <div class="grid">
+        <article class="panel span-7">
+          <h2>Reach modifiers: default and learned from your replies</h2>
+          <div id="learn-weights"></div>
+        </article>
+        <div class="span-5 stack">
+          <article class="panel">
+            <h2>Suggested niche keywords</h2>
+            <div id="suggest"></div>
+          </article>
+          <article class="panel">
+            <h2>Followers per 1,000 reply views</h2>
+            <div id="followers"></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings: one view, label column beside its panel; destructive actions last. -->
+    <section class="view" id="settings" aria-labelledby="settings-h" hidden>
+      <div class="title-row">
+        <div>
+          <h1 id="settings-h">Settings</h1>
+          <p class="sub">Every change saves as you make it.</p>
+        </div>
+      </div>
+
+      <div class="setting" id="account">
+        <div class="setting-label">
+          <h2>Your account</h2>
+          <p>Used to detect your follower count and to log your replies.</p>
+        </div>
+        <div class="setting-panel fields">
+          <label class="field">
+            <span>Your X handle</span>
+            <input type="text" data-key="myHandle" data-type="text" placeholder="yourhandle">
+          </label>
+          <label class="field">
+            <span>Follower count override</span>
+            <input type="number" min="0" max="1000000000" step="1" data-key="myFollowersOverride" data-type="num">
+            <small id="followers-detected">0 means detect automatically.</small>
+          </label>
+          <label class="field">
+            <span>X Premium</span>
+            <select data-key="premium" data-type="text">
+              <option value="auto">Detect automatically</option>
+              <option value="yes">Yes</option>
+              <option value="no">No</option>
+            </select>
+            <small id="premium-detected">Premium replies are ranked higher, so crowded posts score better.</small>
+          </label>
+        </div>
+      </div>
+
+      <div class="setting" id="niche">
+        <div class="setting-label">
+          <h2>Niche and relevance</h2>
+          <p>Views from your niche turn into followers far more often. Matching posts, or authors whose bio matches, get a boost.</p>
+          <p>Use commas or new lines. <code>crypto*</code> matches any word starting with “crypto”; plurals match automatically.</p>
+          <p><b>AI and research topic</b> (optional, off by default): if you post about AI or academia, a built-in classifier can recognize that language and its links (arXiv, OpenReview, Hugging Face, GitHub). It also boosts authors whose bio places them at an AI lab (×1.4) or in research and academia (×1.25), and lists them under Targets. Your niche keywords take precedence when they match.</p>
+        </div>
+        <div class="setting-panel fields">
+          <label class="field wide">
+            <span>Niche keywords</span>
+            <textarea rows="3" data-key="nicheKeywords" data-type="list" placeholder="For example: sourdough, home baking, bread*"></textarea>
+          </label>
+          <label class="field">
+            <span>Niche mode</span>
+            <select data-key="nicheMode" data-type="text">
+              <option value="boost">Boost matches</option>
+              <option value="strict">Strict: bury non-matches</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Niche boost <output data-for="nicheBoost"></output></span>
+            <input type="range" min="1" max="5" step="0.1" data-key="nicheBoost" data-type="num">
+          </label>
+          <label class="field">
+            <span>AI and research topic</span>
+            <select data-key="topicFocus" data-type="text">
+              <option value="off">Off</option>
+              <option value="boost">Boost AI and academic posts</option>
+              <option value="strict">Strict: bury everything else</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>AI and research boost <output data-for="topicBoost"></output></span>
+            <input type="range" min="1" max="5" step="0.1" data-key="topicBoost" data-type="num">
+            <small>Used only while the AI and research topic is on.</small>
+          </label>
+          <label class="field wide">
+            <span>Muted keywords (strong penalty)</span>
+            <textarea rows="2" data-key="mutedKeywords" data-type="list"></textarea>
+          </label>
+          <label class="field">
+            <span>Favorite authors (boost)</span>
+            <textarea rows="3" data-key="favoriteAuthors" data-type="handles" placeholder="@someone"></textarea>
+          </label>
+          <label class="field">
+            <span>Ignored authors (never scored)</span>
+            <textarea rows="3" data-key="ignoredAuthors" data-type="handles" placeholder="@someone"></textarea>
+          </label>
+          <label class="field">
+            <span>Languages you reply in</span>
+            <input type="text" data-key="languages" data-type="list" placeholder="en, es">
+            <small>Language codes. Leave empty to allow all.</small>
+          </label>
+        </div>
+      </div>
+
+      <div class="setting" id="display">
+        <div class="setting-label">
+          <h2>On X</h2>
+          <p>What Reply Radar draws on the page while you browse.</p>
+        </div>
+        <div class="setting-panel">
+          <label class="switch-row"><span>Score badge on every post</span><input class="switch" type="checkbox" data-key="showBadges" data-type="bool"></label>
+          <label class="switch-row"><span>Floating Reply Radar panel (best posts to reply to)</span><input class="switch" type="checkbox" data-key="showPanel" data-type="bool"></label>
+          <label class="switch-row"><span>Dim posts not worth replying to</span><input class="switch" type="checkbox" data-key="dimLowScores" data-type="bool"></label>
+          <label class="switch-row"><span>Copy-as-image button on every post (to send it to someone who doesn't use X)</span><input class="switch" type="checkbox" data-key="showCopyButton" data-type="bool"></label>
+          <div class="fields">
+            <label class="field">
+              <span>Dim below score <output data-for="dimThreshold"></output></span>
+              <input type="range" min="0" max="100" step="1" data-key="dimThreshold" data-type="num">
+            </label>
+            <label class="field">
+              <span>Ignore posts older than, in hours</span>
+              <input type="number" min="1" max="168" step="1" data-key="maxAgeHours" data-type="num">
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting" id="model">
+        <div class="setting-label">
+          <h2>Model</h2>
+          <p>Estimated views on your reply = remaining post views × reply share × visibility × modifiers × calibration.</p>
+          <p>Visibility = 1 / (1 + replies ahead ÷ K)<sup>exponent</sup>. The score is that estimate on a log scale where 100 is about 10× your follower count.</p>
+        </div>
+        <div class="setting-panel">
+          <div class="fields">
+            <label class="field">
+              <span>Post lifespan, in minutes</span>
+              <input type="number" min="30" max="2880" step="10" data-key="lifespanMin" data-type="num">
+              <small>Time constant of a post's view curve. Lower favors fresher posts.</small>
+            </label>
+            <label class="field">
+              <span>Reply share</span>
+              <input type="number" min="0.001" max="1" step="0.005" data-key="replyShare" data-type="num">
+              <small>Share of a post's viewers who see a top reply.</small>
+            </label>
+            <label class="field">
+              <span>Competition K</span>
+              <input type="number" min="1" max="1000" step="1" data-key="competitionK" data-type="num">
+              <small>Replies ahead of you before visibility roughly halves.</small>
+            </label>
+            <label class="field">
+              <span>Competition exponent</span>
+              <input type="number" min="0.1" max="3" step="0.05" data-key="competitionExp" data-type="num">
+              <small>A default, replaced by a learned value once there is enough data.</small>
+            </label>
+            <label class="field">
+              <span>Premium competition factor</span>
+              <input type="number" min="0.05" max="1" step="0.05" data-key="premiumCompetitionFactor" data-type="num">
+              <small>With Premium, replies ahead count as this fraction.</small>
+            </label>
+          </div>
+          <label class="switch-row"><span>Learn view curves, reply visibility, modifier weights and post estimates</span><input class="switch" type="checkbox" data-key="useLearning" data-type="bool"></label>
+          <label class="switch-row"><span>Learn which posts I like to reply to, from my replies and ratings</span><input class="switch" type="checkbox" data-key="useRelevance" data-type="bool"></label>
+          <label class="switch-row"><span>Show one wildcard in the panel to help it learn</span><input class="switch" type="checkbox" data-key="exploration" data-type="bool"></label>
+        </div>
+      </div>
+
+      <div class="setting" id="data">
+        <div class="setting-label">
+          <h2>Data</h2>
+          <p>Everything stays in this browser’s local extension storage. Nothing is sent anywhere.</p>
+          <p id="usage"></p>
+        </div>
+        <div class="setting-panel">
+          <p>Export a backup file whenever you like. Import restores it, on this computer or another one.</p>
+          <div class="buttons">
+            <button type="button" class="btn" id="export">Export backup</button>
+            <button type="button" class="btn" id="import">Import backup</button>
+            <input type="file" id="import-file" accept="application/json,.json" hidden>
+          </div>
+        </div>
+      </div>
+
+      <div class="setting" id="danger">
+        <div class="setting-label">
+          <h2>Delete or reset</h2>
+          <p>Each of these asks before it acts and cannot be undone. Export a backup first.</p>
+        </div>
+        <div class="setting-panel">
+          <div class="danger-row">
+            <p><b>Reset learned models</b>Forgets the view curves, reply visibility, interests, ratings and author stats. Keeps your reply log and settings.</p>
+            <button type="button" class="btn danger" id="reset-learning">Reset models</button>
+          </div>
+          <div class="danger-row">
+            <p><b>Clear reply log</b>Deletes every logged reply and the calibration learned from them.</p>
+            <button type="button" class="btn danger" id="clear-log">Clear replies</button>
+          </div>
+          <div class="danger-row">
+            <p><b>Clear post and quote log</b>Deletes every logged original and quote post, including legacy post counts.</p>
+            <button type="button" class="btn danger" id="clear-posts">Clear posts</button>
+          </div>
+          <div class="danger-row">
+            <p><b>Reset settings</b>Puts every setting back to its default. Your handle and your data are kept.</p>
+            <button type="button" class="btn danger" id="reset">Reset settings</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" role="status"></div>
+
+  <!-- First run: import your history before anything else (options.js, welcome) -->
+  <div class="welcome" id="welcome" hidden>
+    <section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-h">
+      <h1 id="welcome-h">Welcome to Reply Radar</h1>
+      <p>Two quick steps, and everything stays in this browser.</p>
+      <h2 class="welcome-step">1. Tell it what you post about</h2>
+      <div class="welcome-setup fields">
+        <label class="field wide">
+          <span>Niche keywords <span class="faint">Optional</span></span>
+          <textarea rows="2" data-key="nicheKeywords" data-type="list" placeholder="For example: sourdough, home baking, bread*"></textarea>
+          <small>Separate them with commas. Posts and authors that mention them score higher, because views from your niche turn into followers far more often. You can change them any time in Settings.</small>
+        </label>
+        <label class="switch-row field wide"><span>I post about AI or academic research: also turn on the built-in AI and research topic</span><input class="switch" type="checkbox" id="welcome-topic"></label>
+      </div>
+      <h2 class="welcome-step">2. Import your history</h2>
+      <p id="welcome-text">Import your replies and posts from the last 6 months, including ones you made in the X app.
+        Reply Radar opens X in a new tab, finds the account you are logged in to and scrolls your Replies tab, then your Posts tab, for you. It takes a few minutes; keep that tab in front until its box says Done.</p>
+      <div class="welcome-actions">
+        <a class="btn primary" id="welcome-import" data-keyed="import" target="_blank" rel="noopener">Import from X</a>
+        <button type="button" class="btn" id="welcome-skip">Skip for now</button>
+      </div>
+      <p class="note">You can import again any time with <b>Import from X</b> at the top of this page.</p>
+    </section>
+  </div>
+
+  <script src="../shared/util.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="../shared/curves.js"></script>
+  <script src="../shared/field.js"></script>
+  <script src="../shared/weights.js"></script>
+  <script src="../shared/relevance.js"></script>
+  <script src="../shared/topic.js"></script>
+  <script src="../shared/coach.js"></script>
+  <script src="../shared/reach.js"></script>
+  <script src="../shared/scoring.js"></script>
+  <script src="../shared/learn.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

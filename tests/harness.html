@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reply Radar harness (mock X timeline)</title>
+  <!-- Dev-only page: mimics X's DOM + GraphQL data so the content script can be
+       exercised without logging in. Serve the repo root and open /tests/harness.html -->
+  <link rel="stylesheet" href="../src/content/content.css">
+  <style>
+    body { margin: 0; background: #000; color: #e7e9ea; font: 15px/1.35 -apple-system, "Segoe UI", Roboto, sans-serif; }
+    #timeline { width: 600px; margin: 0 auto; border-left: 1px solid #2f3336; border-right: 1px solid #2f3336; min-height: 100vh; }
+    article { display: flex; padding: 12px 16px; border-bottom: 1px solid #2f3336; cursor: pointer; }
+    .row { display: flex; flex-direction: row; width: 100%; }
+    .avcol { display: flex; flex-direction: column; align-items: center; flex: 0 0 40px; margin-right: 8px; }
+    .av { width: 40px; height: 40px; border-radius: 50%; }
+    .content { flex: 1; min-width: 0; }
+    .name b { color: #e7e9ea; } .name span, .name a { color: #71767b; text-decoration: none; }
+    .acts { display: flex; justify-content: space-between; align-items: center; color: #71767b; font-size: 13px; margin-top: 10px; }
+    .acts > div:not(.clout-copy) { display: flex; flex: 1; }
+    .acts button { display: flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+    .acts svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+    .verified { width: 16px; height: 16px; vertical-align: -3px; }
+    .media { margin-top: 12px; height: 160px; border: 1px solid #2f3336; border-radius: 16px; background-size: cover; background-position: center; }
+    #snapshot-out { width: 600px; margin: 16px auto; color: #71767b; font-size: 13px; }
+    #snapshot-out img { display: block; max-width: 100%; margin-top: 8px; outline: 1px dashed #71767b; }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+    <linearGradient id="harness-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4e72a"/><stop offset="1" stop-color="#cd8105"/></linearGradient>
+  </defs></svg>
+  <div id="timeline"></div>
+  <script>
+    // ?theme=light|dim paints X's Light or Dim ground, so the overlay's theme matching can be checked.
+    (function () {
+      const t = new URLSearchParams(location.search).get('theme');
+      const grounds = { light: ['#ffffff', '#0f1419', '#eff3f4'], dim: ['#15202b', '#f7f9f9', '#38444d'] };
+      if (!grounds[t]) return;
+      const [bg, ink, line] = grounds[t];
+      document.body.style.background = bg;
+      document.body.style.color = ink;
+      const s = document.createElement('style');
+      s.textContent = `#timeline, article { border-color: ${line} !important; } .name b { color: ${ink} !important; }`;
+      document.head.appendChild(s);
+    })();
+  </script>
+
+  <script>
+    // --- chrome.* shim backed by localStorage --------------------------------
+    (function () {
+      const listeners = [];
+      const read = () => JSON.parse(localStorage.getItem('clout-harness') || '{}');
+      if (!read().settings) localStorage.setItem('clout-harness', JSON.stringify({ ...read(), settings: { myHandle: 'DemoUser' } }));
+      // Setup counts as done so badges show; ?firstrun shows a new install's welcome prompt instead.
+      const firstRun = new URLSearchParams(location.search).has('firstrun');
+      localStorage.setItem('clout-harness', JSON.stringify({ ...read(), onboarding: firstRun ? null : { done: true, how: 'harness', at: Date.now() } }));
+      if (new URLSearchParams(location.search).has('quotes')) {
+        const db = read();
+        db.postLog = {};
+        const now = Date.now();
+        for (let i = 0; i < 6; i++) {
+          const createdAt = now - (4 + i) * 864e5;
+          const id = String((BigInt(createdAt) - 1288834974657n) << 22n);
+          db.postLog[id] = { id, kind: 'quote', createdAt, len: 50, text: 'Quote demo',
+            samples: [[1500, 500 + i * 100]], metrics: { views: 500 + i * 100, observedAt: now },
+            quoted: { atQuote: true, followers: 1900000, ageMin: 6 } };
+        }
+        localStorage.setItem('clout-harness', JSON.stringify(db));
+      }
+      window.chrome = {
+        runtime: { id: 'harness', onMessage: { addListener() {} } },
+        storage: {
+          local: {
+            async get(keys) {
+              const all = read();
+              if (keys == null) return all;
+              const out = {};
+              for (const k of [].concat(keys)) if (k in all) out[k] = all[k];
+              return out;
+            },
+            async set(obj) {
+              const all = read();
+              const changes = {};
+              for (const [k, v] of Object.entries(obj)) { changes[k] = { oldValue: all[k], newValue: v }; all[k] = v; }
+              localStorage.setItem('clout-harness', JSON.stringify(all));
+              setTimeout(() => listeners.forEach((fn) => fn(changes, 'local')));
+            },
+          },
+          onChanged: { addListener: (fn) => listeners.push(fn) },
+        },
+      };
+    })();
+  </script>
+  <script src="../src/shared/util.js"></script>
+  <script src="../src/shared/settings.js"></script>
+  <script src="../src/shared/parser.js"></script>
+  <script src="../src/shared/curves.js"></script>
+  <script src="../src/shared/field.js"></script>
+  <script src="../src/shared/weights.js"></script>
+  <script src="../src/shared/relevance.js"></script>
+  <script src="../src/shared/topic.js"></script>
+  <script src="../src/shared/coach.js"></script>
+  <script src="../src/shared/reach.js"></script>
+  <script src="../src/shared/scoring.js"></script>
+  <script src="../src/shared/learn.js"></script>
+  <script src="../src/content/dom.js"></script>
+  <script src="../src/content/store.js"></script>
+  <script src="../src/content/snapshot.js"></script>
+  <script src="../src/content/ui.js"></script>
+  <script src="../src/content/main.js"></script>
+  <script>
+    // --- mock timeline --------------------------------------------------------
+    (function () {
+      const EPOCH = 1288834974657n;
+      const now = Date.now();
+      const idAt = (ms, seq) => String(((BigInt(Math.round(ms)) - EPOCH) << 22n) + BigInt(seq));
+      const colors = ['#f59e0b', '#3b82f6', '#ef4444', '#10b981', '#8b5cf6', '#ec4899', '#14b8a6', '#eab308'];
+      const avatar = (i) => 'data:image/svg+xml,' + encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="20" fill="${colors[i % colors.length]}"/></svg>`);
+
+      const posts = [
+        { handle: 'ada_builds', followers: 1900000, blue: true, age: 6, views: 41000, likes: 620, replies: 18, text: "What's the most underrated skill for a founder? 🤔 Ça dépend: “taste”.", media: true },
+        { handle: 'interp_lab', followers: 32000, age: 15, views: 3100, likes: 90, replies: 4, text: 'New paper on arXiv: sparse autoencoders recover monosemantic features in small transformers.', bio: 'Research scientist @AnthropicAI. Interpretability.' },
+        { handle: 'midsizedev', followers: 48000, age: 12, views: 5200, likes: 140, replies: 3, text: 'Shipped a new feature today. Small teams move faster than you think.', followedBy: true },
+        { handle: 'megastar', followers: 2.1e8, blue: true, age: 4, views: 3.1e6, likes: 52000, replies: 4100, text: 'Interesting' },
+        { handle: 'brand', followers: 300000, age: 60, views: 90000, likes: 40, replies: 2, text: 'Try our product today!', promoted: true },
+        { handle: 'oldnews', followers: 90000, age: 60 * 9, views: 210000, likes: 3100, replies: 260, text: 'Thread on what happened this morning' },
+        { handle: 'DemoUser', followers: 800, age: 30, views: 120, likes: 3, replies: 1, text: 'My own post' },
+        { handle: 'pageonly', followers: null, age: 25, views: 2400, likes: 35, replies: 6, text: 'This post has no captured API data (DOM fallback).', domOnly: true },
+        { handle: 'smallpeer', followers: 650, age: 40, views: 70, likes: 1, replies: 0, text: 'gm' },
+      ];
+
+      // X-style action-bar icons (24-unit glyphs filled with currentColor).
+      const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+      const ICON_REPLY = icon('M3 5.5A2.5 2.5 0 0 1 5.5 3h13A2.5 2.5 0 0 1 21 5.5v9a2.5 2.5 0 0 1-2.5 2.5H10l-5 4v-4h.5A2.5 2.5 0 0 1 3 14.5zm2.5-1a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1H7v2l2.5-2h9a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1z');
+      const ICON_LIKE = icon('M12 20.5s-8.5-5-8.5-11A4.5 4.5 0 0 1 12 6.6a4.5 4.5 0 0 1 8.5 2.9c0 6-8.5 11-8.5 11zm0-1.8c2.4-1.6 7-5.2 7-9.2a3 3 0 0 0-5.7-1.3L12 10.4l-1.3-2.2A3 3 0 0 0 5 9.5c0 4 4.6 7.6 7 9.2z');
+      const ICON_SHARE = icon('M12 2.6l5 5-1.1 1.1-3.1-3.1V15h-1.6V5.6L8.1 8.7 7 7.6zM4 14h1.6v4.4h12.8V14H20v6H4z');
+      const VERIFIED = '<svg class="verified" viewBox="0 0 22 22" aria-label="Verified account"><path fill="url(#harness-gold)" d="M11 1.5l2.6 1.9 3.2-.1 1 3 2.6 1.9-1 3.1 1 3.1-2.6 1.9-1 3-3.2-.1L11 20.5l-2.6-1.9-3.2.1-1-3-2.6-1.9 1-3.1-1-3.1 2.6-1.9 1-3 3.2.1z"/><path fill="#fff" d="M9.6 14.6l-3-3 1.1-1.1 1.9 1.9 4.9-4.9 1.1 1.1z"/></svg>';
+      const media = 'data:image/svg+xml,' + encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="320"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="#1d9bf0"/><stop offset="1" stop-color="#7856ff"/></linearGradient></defs><rect width="600" height="320" fill="url(#g)"/><circle cx="470" cy="90" r="46" fill="#fff" opacity=".85"/></svg>');
+
+      const timeline = document.getElementById('timeline');
+      const entries = [];
+      posts.forEach((p, i) => {
+        const createdAt = now - p.age * 60000;
+        p.id = idAt(createdAt, i);
+        const label = `${p.replies} replies, ${Math.round(p.likes / 10)} reposts, ${p.likes} likes, ${p.views} views`;
+        const art = document.createElement('article');
+        art.setAttribute('data-testid', 'tweet');
+        art.innerHTML = `
+          <div class="row">
+            <div class="avcol"><div data-testid="Tweet-User-Avatar"><img class="av" src="${avatar(i)}" alt=""></div></div>
+            <div class="content">
+              <div class="name" data-testid="User-Name"><b>${p.handle}</b>${p.blue ? ' ' + VERIFIED : ''} <span>@${p.handle}</span> ·
+                <a href="/${p.handle}/status/${p.id}"><time datetime="${new Date(createdAt).toISOString()}">${p.age}m</time></a>
+                ${p.promoted ? '<span>Ad</span>' : ''}</div>
+              <div data-testid="tweetText" lang="en">${p.text}</div>
+              ${p.media ? `<div class="media" data-testid="tweetPhoto" style="background-image:url('${media}')"></div>` : ''}
+              <div role="group" aria-label="${label}" class="acts">
+                <div><button data-testid="reply">${ICON_REPLY}${p.replies}</button></div>
+                <div><button data-testid="like">${ICON_LIKE}${p.likes}</button></div>
+                <div><a href="/${p.handle}/status/${p.id}/analytics">📊 ${p.views}</a></div>
+                <div><button aria-label="Share post">${ICON_SHARE}</button></div>
+              </div>
+            </div>
+          </div>`;
+        timeline.appendChild(art);
+        if (p.domOnly) return;
+        const result = {
+          __typename: 'Tweet',
+          rest_id: p.id,
+          core: { user_results: { result: {
+            __typename: 'User', rest_id: String(1000 + i), is_blue_verified: !!p.blue,
+            core: { screen_name: p.handle, name: p.handle },
+            avatar: { image_url: avatar(i) },
+            legacy: { description: p.bio || '' }, relationship_counts: { followers: p.followers },
+            relationship_perspectives: { following: false, followed_by: !!p.followedBy },
+          } } },
+          views: { count: String(p.views) },
+          legacy: { full_text: p.text, favorite_count: p.likes, retweet_count: Math.round(p.likes / 10), reply_count: p.replies,
+            quote_count: 0, bookmark_count: 0, lang: 'en', conversation_id_str: p.id, user_id_str: String(1000 + i), entities: {} },
+        };
+        const item = { itemType: 'TimelineTweet', tweet_results: { result } };
+        if (p.promoted) item.promotedMetadata = {};
+        entries.push({ entryId: (p.promoted ? 'promoted-tweet-' : 'tweet-') + p.id, content: { itemContent: item } });
+      });
+
+      const payload = { data: { home: { home_timeline_urt: { instructions: [{ type: 'TimelineAddEntries', entries }] } } } };
+      setTimeout(() => {
+        document.dispatchEvent(new CustomEvent('clout:payload', { detail: 'HomeLatestTimeline\u0000' + JSON.stringify(payload) }));
+      }, 50);
+
+      // ?snapshot=N renders the Nth post the way the copy-as-image button does and shows the PNG below the
+      // timeline (data-snapshot on <body> gets its size, or the error), so the picture can be checked by eye.
+      const snap = new URLSearchParams(location.search).get('snapshot');
+      if (snap != null) {
+        setTimeout(async () => {
+          const out = document.createElement('div');
+          out.id = 'snapshot-out';
+          document.body.appendChild(out);
+          try {
+            const article = document.querySelectorAll('article[data-testid="tweet"]')[Number(snap)];
+            const t0 = performance.now();
+            const blob = await Clout.snapshot.render(article);
+            const ms = Math.round(performance.now() - t0);
+            const img = new Image();
+            img.src = URL.createObjectURL(blob);
+            await img.decode();
+            out.textContent = `Post ${snap} as an image: ${img.naturalWidth}×${img.naturalHeight}, ${Math.round(blob.size / 1024)} KB, ${ms} ms`;
+            out.appendChild(img);
+            const r = new FileReader();
+            r.onload = () => { document.body.dataset.snapshot = JSON.stringify({ w: img.naturalWidth, h: img.naturalHeight, bytes: blob.size, ms, png: r.result }); };
+            r.readAsDataURL(blob);
+          } catch (err) {
+            out.textContent = 'Snapshot failed: ' + (err && err.stack || err);
+            document.body.dataset.snapshot = JSON.stringify({ error: String(err && err.stack || err) });
+          }
+        }, 1500);
+      }
+
+      // ?tooltip=N pins the tooltip of the Nth badge (for headless screenshots).
+      const n = new URLSearchParams(location.search).get('tooltip');
+      if (n != null) {
+        setTimeout(() => {
+          const badge = document.querySelectorAll('.clout-badge')[Number(n)];
+          if (badge) { Clout.ui.tooltip.pinned = badge; Clout.ui.tooltip.show(badge); }
+          // ?feedback=up|down clicks that button in the pinned tooltip.
+          const fb = new URLSearchParams(location.search).get('feedback');
+          const btn = fb && document.querySelector(`#clout-tooltip button[data-act="${fb}"]`);
+          if (btn) btn.click();
+        }, 1500);
+      }
+    })();
+
+    // Surface runtime errors in the page itself.
+    const errors = [];
+    const report = () => {
+      let el = document.getElementById('harness-errors');
+      if (!el) { el = document.createElement('pre'); el.id = 'harness-errors'; el.style.cssText = 'position:fixed;left:8px;top:8px;max-width:300px;white-space:pre-wrap;color:#f87171;font-size:11px;z-index:2147483647'; document.body.appendChild(el); }
+      el.textContent = errors.join('\n');
+    };
+    addEventListener('error', (e) => { errors.push('ERROR: ' + e.message + ' @' + e.lineno); report(); });
+    addEventListener('unhandledrejection', (e) => { errors.push('REJECTION: ' + (e.reason && e.reason.stack || e.reason)); report(); });
+    setTimeout(() => {
+      const badges = [...document.querySelectorAll('.clout-badge')].map((b) => b.textContent.trim());
+      const stored = JSON.parse(localStorage.getItem('clout-harness') || '{}');
+      document.body.dataset.harness = JSON.stringify({
+        errors, badges,
+        panelItems: document.querySelectorAll('#clout-panel li[data-id]').length,
+        storedKeys: Object.keys(stored).sort(),
+        tracks: Object.keys(stored.curveTracks || {}).length,
+        actions: document.querySelectorAll('#clout-tooltip .clout-tt-actions button').length,
+        copyButtons: document.querySelectorAll('article .clout-copy-btn').length,
+        feedback: Object.values((stored.relevance || {}).fb || {}).map((f) => f.v),
+        relevancePos: (stored.relevance || {}).nPos || 0,
+        postsCaptured: Object.keys(stored.postLog || {}).length,
+        quoteHistoryShown: (document.querySelector('#clout-tooltip')?.textContent || '').includes('Quote history:'),
+      });
+    }, 35000);
+  </script>
+</body>
+</html>

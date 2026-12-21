@@ -1,0 +1,451 @@
+/* Reply Radar: on-page styles. Everything is namespaced with "clout-".
+   These pieces live inside X, so they keep X's conventions: X's typeface (already loaded by the page), X's own
+   grounds for Light, Dim and Lights out (ui.js sets data-clout-theme from the page), and X's quiet borders.
+   The score chip is the radar's phosphor green at full strength for "Reply-worthy", a green tint for "Good",
+   then neutral. Elsewhere colour only marks meaning: the green "still to come" part of the reply-window bar,
+   good/bad on multipliers that clearly help or hurt, amber for the page-only data warning, and green for focus
+   rings and the flash frame. The radar mark brings its own colours. No shadows on things at rest, no glows, no pulsing. */
+
+:root {
+  --clout-font: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --clout-accent: #74f56a;
+  --clout-accent-ink: #062006;
+  --clout-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Lights out (default) */
+  --clout-ground: #000000;
+  --clout-surface: #111111;
+  --clout-hover: #1c1c1c;
+  --clout-raised: #262626;
+  --clout-border: #2f3336;
+  --clout-rule: #222222;
+  --clout-control: #444444;
+  --clout-text: #e7e9ea;
+  --clout-muted: #b4b4b4;
+  --clout-faint: #949494;
+  --clout-good: #74f56a;
+  --clout-bad: #e5566f;
+  --clout-warn: #e5a93b;
+  --clout-good-bg: #13290f;
+  --clout-ok-bg: #262626;
+  --clout-low-bg: #161616;
+  --clout-gone: #444444;
+  --clout-icon: #71767b; /* X's own action-bar grey */
+  --clout-float-shadow: none;
+}
+:root[data-clout-theme="dim"] {
+  --clout-ground: #15202b;
+  --clout-surface: #15202b;
+  --clout-hover: #1e2732;
+  --clout-raised: #273340;
+  --clout-border: #38444d;
+  --clout-rule: #2a3640;
+  --clout-control: #4a5864;
+  --clout-text: #f7f9f9;
+  --clout-muted: #b8c2cc;
+  --clout-faint: #8b98a5;
+  --clout-good-bg: #1c3a25;
+  --clout-ok-bg: #273340;
+  --clout-low-bg: #1a2530;
+  --clout-gone: #4a5864;
+  --clout-icon: #8b98a5;
+}
+:root[data-clout-theme="light"] {
+  --clout-ground: #ffffff;
+  --clout-surface: #ffffff;
+  --clout-hover: #f7f9f9;
+  --clout-raised: #eff3f4;
+  --clout-border: #e1e8ed;
+  --clout-rule: #eff3f4;
+  --clout-control: #cfd9de;
+  --clout-text: #0f1419;
+  --clout-muted: #536471;
+  --clout-faint: #536471;
+  --clout-good: #2a6b22;
+  --clout-bad: #c4242a;
+  --clout-warn: #92400e;
+  --clout-good-bg: #e3fbdc;
+  --clout-ok-bg: #eff3f4;
+  --clout-low-bg: #f7f9f9;
+  --clout-gone: #cfd9de;
+  --clout-icon: #536471;
+  --clout-float-shadow: 0 8px 28px rgba(15, 20, 25, 0.14);
+}
+
+/* ---- the score, as a chip: one hue at falling intensity, then neutral ---- */
+.clout-t-hot { background: var(--clout-accent); color: var(--clout-accent-ink); }
+.clout-t-good { background: var(--clout-good-bg); color: var(--clout-good); }
+.clout-t-ok { background: var(--clout-ok-bg); color: var(--clout-text); }
+.clout-t-low { background: var(--clout-low-bg); color: var(--clout-faint); }
+.clout-good { color: var(--clout-good); }
+.clout-bad { color: var(--clout-bad); }
+.clout-faint { color: var(--clout-faint); }
+.clout-nowrap { white-space: nowrap; }
+
+.clout-badge {
+  box-sizing: border-box;
+  position: relative;
+  z-index: 1;
+  width: 40px;
+  margin: 6px auto 0;
+  padding: 5px 0 4px;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font: 600 15px/1 var(--clout-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 140ms var(--clout-ease);
+}
+.clout-badge:active { transform: scale(0.96); }
+.clout-badge:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: 2px; }
+.clout-badge-est { margin-top: 3px; font-size: 11px; font-weight: 400; }
+.clout-badge-est:empty { display: none; }
+.clout-badge[data-place="float"] {
+  position: absolute;
+  top: 12px;
+  right: 104px;
+  z-index: 2;
+  width: auto;
+  margin: 0;
+  padding: 4px 8px;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+.clout-badge[data-place="float"] .clout-badge-est { margin-top: 0; }
+.clout-t-excl {
+  padding: 6px 0;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--clout-border);
+  color: var(--clout-faint);
+  font-size: 11px;
+  font-weight: 500;
+}
+.clout-replied .clout-badge-est { font-weight: 500; }
+/* reply now: a static ink dot on the corner, cut out of the page ground (no pulse, no glow) */
+.clout-now::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--clout-text);
+  box-shadow: 0 0 0 2px var(--clout-ground);
+}
+
+.clout-rel { position: relative; }
+article.clout-dim { opacity: 0.38; transition: opacity 180ms ease; }
+article.clout-dim:hover { opacity: 1; }
+/* The post you picked in the panel: a green frame that fades out (opacity only). */
+article.clout-flash::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 2px solid var(--clout-accent);
+  pointer-events: none;
+  animation: clout-flash 1.6s var(--clout-ease) forwards;
+}
+@keyframes clout-flash {
+  0%, 40% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---- tooltip: it floats, so it may cast a shadow (on Light; a shadow on black shows nothing) ---- */
+#clout-tooltip {
+  display: none;
+  position: fixed;
+  z-index: 2147483000;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  /* on short windows the pinned tooltip scrolls inside; contain keeps that from scrolling the page, which closes it */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--clout-border);
+  border-radius: 16px;
+  background: var(--clout-surface);
+  color: var(--clout-text);
+  box-shadow: var(--clout-float-shadow);
+  font: 400 13px/18px var(--clout-font);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#clout-tooltip.pinned { pointer-events: auto; }
+#clout-tooltip * { box-sizing: border-box; }
+/* Zero-specificity defaults, so the class rules below win. Those set every margin and weight the tooltip's
+   elements use, so a page rule on p, dd, ul or b can't leak in either. */
+:where(#clout-tooltip) :where(p, dl, dd, ul) { margin: 0; }
+:where(#clout-tooltip) b { font-weight: 600; }
+.clout-score {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  border-radius: 8px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.clout-tt-head { display: flex; align-items: center; gap: 12px; }
+.clout-tt-head .clout-score { width: 44px; height: 40px; font-size: 20px; }
+.clout-tt-title { font-size: 15px; font-weight: 600; line-height: 20px; }
+.clout-tt-sub { color: var(--clout-muted); }
+
+/* the reply window */
+.clout-tt-window { margin-top: 14px; padding: 12px; border-radius: 10px; background: var(--clout-hover); }
+.clout-tt-row { display: flex; justify-content: space-between; gap: 12px; color: var(--clout-muted); font-size: 12px; line-height: 16px; }
+.clout-tt-row b { color: var(--clout-text); font-weight: 500; white-space: nowrap; }
+.clout-tt-track { display: flex; gap: 2px; height: 8px; margin: 8px 0; }
+.clout-tt-track span { display: block; min-width: 2px; border-radius: 4px; }
+.clout-tt-gone { background: var(--clout-gone); }
+.clout-tt-left { background: var(--clout-accent); }
+
+.clout-tt-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.clout-tt-tags span {
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--clout-raised);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: nowrap;
+}
+.clout-tt-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--clout-rule); }
+.clout-tt-grid dt { color: var(--clout-muted); }
+.clout-tt-grid dd { margin: 0; overflow-wrap: anywhere; }
+.clout-tt-factors { margin: 12px 0 0; padding: 12px 0 0; border-top: 1px solid var(--clout-rule); list-style: none; }
+.clout-tt-factors li + li { margin-top: 4px; }
+.clout-tt-factors b { display: inline-block; min-width: 46px; font-weight: 600; }
+.clout-tt-warn { margin: 10px 0 0; color: var(--clout-warn); }
+.clout-tt-note, .clout-tt-hint { margin: 10px 0 0; color: var(--clout-faint); font-size: 12px; line-height: 17px; }
+.clout-tt-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--clout-rule); }
+.clout-tt-actions button {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--clout-control);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--clout-text);
+  font: 500 12px/1 var(--clout-font);
+  cursor: pointer;
+  transition: background-color 180ms ease, transform 140ms var(--clout-ease);
+}
+.clout-tt-actions button:active { transform: scale(0.97); }
+.clout-tt-actions button:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: 2px; }
+.clout-tt-actions button[aria-pressed="true"] { border-color: transparent; background: var(--clout-text); color: var(--clout-surface); }
+@media (hover: hover) and (pointer: fine) {
+  .clout-tt-actions button:hover { background: var(--clout-hover); }
+  .clout-tt-actions button[aria-pressed="true"]:hover { background: var(--clout-muted); }
+}
+
+/* ---- panel: floats over X's right column ---- */
+#clout-panel {
+  position: fixed;
+  right: 24px;
+  bottom: 88px;
+  z-index: 2147482000;
+  width: 360px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  border: 1px solid var(--clout-border);
+  border-radius: 16px;
+  background: var(--clout-surface);
+  color: var(--clout-text);
+  box-shadow: var(--clout-float-shadow);
+  font: 400 13px/18px var(--clout-font);
+  overflow: hidden;
+}
+#clout-panel * { box-sizing: border-box; }
+.clout-p-head { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 10px 0 16px; cursor: move; user-select: none; }
+.clout-mark { flex: none; }
+/* on white the green chip needs an edge to read as a shape */
+:root[data-clout-theme="light"] .clout-t-hot { box-shadow: inset 0 0 0 1px rgba(15, 20, 25, 0.12); }
+.clout-p-title { font-size: 15px; font-weight: 600; }
+.clout-p-count { flex: 1; color: var(--clout-faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.clout-p-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--clout-muted);
+  cursor: pointer;
+  transition: background-color 180ms ease, transform 240ms var(--clout-ease);
+}
+.clout-p-btn:hover { background: var(--clout-hover); color: var(--clout-text); }
+.clout-p-btn:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: 2px; }
+#clout-panel.collapsed .clout-p-btn svg { transform: rotate(180deg); }
+.clout-p-list {
+  max-height: min(58vh, 560px);
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+  border-top: 1px solid var(--clout-rule);
+  list-style: none;
+}
+.clout-p-list li[data-id] {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 180ms ease;
+}
+.clout-p-list li[data-id]:hover { background: var(--clout-hover); }
+.clout-p-list li[data-id]:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: -2px; }
+.clout-p-list .clout-score { width: 36px; height: 28px; font-size: 14px; }
+.clout-p-body { flex: 1; min-width: 0; }
+.clout-p-meta { display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--clout-faint); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.clout-p-meta b { flex: none; max-width: 55%; overflow: hidden; color: var(--clout-text); font-size: 13px; font-weight: 600; text-overflow: ellipsis; }
+.clout-p-meta > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.clout-p-av { flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--clout-raised); }
+.clout-p-text {
+  display: -webkit-box;
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  word-break: break-word;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.clout-p-tags { margin-top: 4px; color: var(--clout-faint); font-size: 12px; line-height: 16px; }
+.clout-p-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.clout-p-est { display: flex; flex-direction: column; align-items: flex-end; font-size: 13px; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; }
+.clout-p-est small { color: var(--clout-faint); font-size: 11px; font-weight: 400; }
+.clout-p-dismiss {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--clout-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 180ms ease, background-color 180ms ease;
+}
+.clout-p-list li[data-id]:hover .clout-p-dismiss,
+.clout-p-list li[data-id]:focus-within .clout-p-dismiss { opacity: 1; }
+.clout-p-dismiss:hover { background: var(--clout-raised); color: var(--clout-text); }
+.clout-p-dismiss:focus-visible { opacity: 1; outline: 2px solid var(--clout-accent); outline-offset: 1px; }
+.clout-p-empty { padding: 16px 10px 10px; color: var(--clout-muted); }
+.clout-p-foot { padding: 10px 16px 12px; border-top: 1px solid var(--clout-rule); color: var(--clout-faint); font-size: 12px; line-height: 16px; }
+#clout-panel.collapsed { width: auto; }
+#clout-panel.collapsed .clout-p-list,
+#clout-panel.collapsed .clout-p-foot { display: none; }
+
+/* ---- copy as image: a camera at the end of X's action bar, drawn like X's own icons (an 18.75px glyph whose
+   round hover area reaches 8px past it without taking layout space), in X's grey; a check in the good colour once copied ---- */
+.clout-copy { display: flex; flex: none; align-items: center; margin-left: 12px; }
+.clout-copy-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--clout-icon);
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+.clout-copy-btn::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  transition: background-color 180ms ease;
+}
+.clout-copy-btn svg { position: relative; width: 18.75px; height: 18.75px; }
+.clout-copy-ok, .clout-copy-btn.done .clout-copy-cam { display: none; }
+.clout-copy-btn.done .clout-copy-ok { display: block; }
+.clout-copy-btn.done, .clout-copy-btn.done:hover { color: var(--clout-good); }
+.clout-copy-btn[aria-busy="true"] { opacity: 0.5; cursor: progress; }
+.clout-copy-btn:focus { outline: none; }
+.clout-copy-btn:focus-visible::before { box-shadow: 0 0 0 2px var(--clout-accent); }
+@media (hover: hover) and (pointer: fine) {
+  .clout-copy-btn:hover { color: var(--clout-text); }
+  .clout-copy-btn:hover::before { background: color-mix(in srgb, var(--clout-text) 10%, transparent); }
+}
+
+#clout-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 2147482002;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 10px 14px;
+  border: 1px solid var(--clout-border);
+  border-radius: 12px;
+  background: var(--clout-surface);
+  color: var(--clout-text);
+  box-shadow: var(--clout-float-shadow);
+  font: 400 13px/18px var(--clout-font);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 240ms var(--clout-ease);
+}
+#clout-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (prefers-reduced-motion: reduce) {
+  .clout-badge, .clout-p-btn, .clout-tt-actions button, .clout-copy-btn, .clout-copy-btn::before, #clout-toast { transition: none; }
+  article.clout-flash::after { animation: none; } /* the frame still shows, then goes when the class is removed */
+}
+
+/* ---- catch-up status: what Reply Radar has read while it scrolls your Replies tab or profile ---- */
+#clout-catchup {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 2147482001;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--clout-border);
+  border-radius: 16px;
+  background: var(--clout-surface);
+  color: var(--clout-text);
+  box-shadow: var(--clout-float-shadow);
+  font: 400 13px/18px var(--clout-font);
+  transform: translateX(-50%);
+}
+.clout-c-text { min-width: 0; }
+.clout-c-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--clout-control);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--clout-text);
+  font: 500 13px/1 var(--clout-font);
+  cursor: pointer;
+}
+.clout-c-btn:hover { background: var(--clout-hover); }
+.clout-c-btn.primary { border-color: transparent; background: var(--clout-accent); color: var(--clout-accent-ink); }
+.clout-c-btn.primary:hover { background: var(--clout-accent); filter: brightness(0.92); }
+#clout-catchup.ask { max-width: min(560px, calc(100vw - 32px)); }

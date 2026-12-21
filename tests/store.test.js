@@ -1,0 +1,169 @@
+const nodeTest = require('node:test');
+const assert = require('node:assert/strict');
+
+// --- a fake browser: shared async chrome.storage with onChanged, Web Locks, document ---
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function makeBrowser(namespace) {
+  const db = {};
+  const listeners = [];
+  const storage = {
+    async get(keys) {
+      await wait(5); // a slow read widens any race window
+      const out = {};
+      for (const k of [].concat(keys)) if (k in db) out[k] = JSON.parse(JSON.stringify(db[k]));
+      return out;
+    },
+    async set(obj) {
+      await wait(5);
+      const changes = {};
+      for (const [k, v] of Object.entries(obj)) {
+        changes[k] = { newValue: JSON.parse(JSON.stringify(v)) };
+        db[k] = JSON.parse(JSON.stringify(v));
+      }
+      setTimeout(() => listeners.forEach((fn) => fn(changes, 'local')));
+    },
+  };
+  let lockChain = Promise.resolve();
+  const locks = {
+    request(name, fn) {
+      const run = lockChain.then(() => fn());
+      lockChain = run.catch(() => {});
+      return run;
+    },
+  };
+  return { db, storage, listeners, locks, namespace };
+}
+
+function loadStore(browser) {
+  delete globalThis.browser;
+  delete globalThis.chrome;
+  globalThis[browser.namespace] = {
+    runtime: { id: 'test' },
+    storage: { local: browser.storage, onChanged: { addListener: (fn) => browser.listeners.push(fn) } },
+  };
+  if (browser.namespace === 'browser') globalThis.chrome = new Proxy({}, { get() { throw new Error('Must use Firefox promise API'); } });
+  Object.defineProperty(globalThis, 'navigator', { value: { locks: browser.locks }, configurable: true });
+  globalThis.document = { addEventListener() {}, visibilityState: 'visible' };
+  delete require.cache[require.resolve('../src/content/store.js')];
+  require('../src/content/store.js');
+  return globalThis.Clout.store;
+}
+
+/** A "tab": its own store instance wired to the shared storage's onChanged. */
+function openTab(browser) {
+  const { createStore } = loadStore(browser);
+  const store = createStore({ defaults: { counts: { n: 0, ids: [] } }, defaultDelay: 1 });
+  browser.listeners.push((changes) => store.applyChanges(changes));
+  return store;
+}
+
+const inc = (id) => (v) => { v.n += 1; v.ids.push(id); };
+
+for (const namespace of ['chrome', 'browser']) {
+  const test = (name, fn) => nodeTest(`${namespace}: ${name}`, fn);
+
+  test('one tab: overlapping flushes keep every edit', async () => {
+    const b = makeBrowser(namespace);
+    const tab = openTab(b);
+    await tab.load();
+    tab.mutate('counts', inc('a1'));
+    const first = tab.flush(['counts']);
+    tab.mutate('counts', inc('a2'));
+    const second = tab.flush(['counts']); // e.g. the tab got hidden mid-flush
+    await Promise.all([first, second]);
+    await wait(30);
+    assert.deepEqual(b.db.counts, { n: 2, ids: ['a1', 'a2'] });
+    assert.deepEqual(tab.data.counts, { n: 2, ids: ['a1', 'a2'] });
+  });
+
+  test("a lock manager that can't read the flush's promise (Firefox Xray) still saves every edit", async () => {
+    const b = makeBrowser(namespace);
+    // Firefox: the page's lock manager calls back, then rejects reading .then on our promise.
+    b.locks.request = (name, fn) => {
+      fn();
+      return Promise.reject(new Error('Permission denied to access property "then"'));
+    };
+    const tab = openTab(b);
+    await tab.load();
+    tab.mutate('counts', inc('a1'));
+    await tab.flush(['counts']);
+    tab.mutate('counts', inc('a2'));
+    await tab.flush(['counts']);
+    await wait(30);
+    assert.deepEqual(b.db.counts, { n: 2, ids: ['a1', 'a2'] });
+  });
+
+  test('a lock request that throws runs the flush unlocked', async () => {
+    const b = makeBrowser(namespace);
+    b.locks.request = () => { throw new TypeError('no locks here'); };
+    const tab = openTab(b);
+    await tab.load();
+    tab.mutate('counts', inc('a1'));
+    await tab.flush(['counts']);
+    assert.deepEqual(b.db.counts, { n: 1, ids: ['a1'] });
+  });
+
+  test('two tabs flushing at once both land, and both tabs converge', async () => {
+    const b = makeBrowser(namespace);
+    const A = openTab(b);
+    const B = openTab(b);
+    await Promise.all([A.load(), B.load()]);
+    A.mutate('counts', inc('A'));
+    B.mutate('counts', inc('B'));
+    await Promise.all([A.flush(['counts']), B.flush(['counts'])]);
+    await wait(40);
+    assert.equal(b.db.counts.n, 2);
+    assert.deepEqual([...b.db.counts.ids].sort(), ['A', 'B']);
+    assert.equal(A.data.counts.n, 2);
+    assert.equal(B.data.counts.n, 2);
+  });
+
+  test("another tab's write during our flush doesn't hide our in-flight edit", async () => {
+    const b = makeBrowser(namespace);
+    const A = openTab(b);
+    const B = openTab(b);
+    await Promise.all([A.load(), B.load()]);
+    B.mutate('counts', inc('B'));
+    const bFlush = B.flush(['counts']);
+    A.mutate('counts', inc('A'));
+    const aFlush = A.flush(['counts']); // waits for B's lock; B's onChanged arrives meanwhile
+    await wait(12);
+    assert.ok(A.data.counts.ids.includes('A'), 'local copy kept the in-flight edit');
+    await Promise.all([aFlush, bFlush]);
+    await wait(40);
+    assert.equal(b.db.counts.n, 2);
+    assert.equal(A.data.counts.n, 2, 'own write is not replayed twice');
+  });
+
+  test('many edits across tabs are never lost or doubled', async () => {
+    const b = makeBrowser(namespace);
+    const tabs = [openTab(b), openTab(b), openTab(b)];
+    await Promise.all(tabs.map((t) => t.load()));
+    const flushes = [];
+    for (let i = 0; i < 30; i++) {
+      const t = tabs[i % 3];
+      t.mutate('counts', inc('e' + i));
+      if (i % 4 === 0) flushes.push(t.flush(['counts']));
+    }
+    flushes.push(...tabs.map((t) => t.flush()));
+    await Promise.all(flushes);
+    await wait(60);
+    assert.equal(b.db.counts.n, 30);
+    assert.equal(new Set(b.db.counts.ids).size, 30);
+    for (const t of tabs) assert.equal(t.data.counts.n, 30);
+  });
+
+  test('flush(keys) saves a key with a long delay right away, and only once', async () => {
+    const b = makeBrowser(namespace);
+    const { createStore } = loadStore(b);
+    const tab = createStore({ defaults: { counts: { n: 0, ids: [] } }, delays: { counts: 60000 } });
+    await tab.load();
+    tab.mutate('counts', inc('vote'));
+    await tab.flush(['counts']);
+    assert.deepEqual(b.db.counts, { n: 1, ids: ['vote'] });
+    assert.equal(b.db.__rrWriter.keys[0], 'counts');
+    await tab.flush(); // the delayed timer was cleared; nothing is pending
+    assert.equal(b.db.__rrWriter.seq, 1);
+  });
+
+}

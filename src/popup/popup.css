@@ -1,0 +1,37 @@
+/* Popup: reply stats and the on-page switches (which post to reply to next lives in the panel on X).
+   380px wide, 16px margins; blocks are #111 surfaces on the black ground, 8px apart.
+   Chrome caps a popup at 600px tall, so everything here is sized to land under it. */
+body { width: 380px; padding: 10px 16px 12px; }
+
+.head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.head-text { flex: 1; min-width: 0; }
+.head h1 { font-size: 15px; line-height: 20px; }
+.head p { font-size: var(--fs-small); line-height: 16px; }
+.head .bad { color: var(--warning); }
+
+.block { margin-bottom: 8px; padding: 10px 16px; border-radius: 16px; background: var(--surface); }
+.block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+.block h2 { font-size: 14px; line-height: 20px; }
+.block-title { margin-bottom: 0; }
+.side-link { font-size: var(--fs-small); font-weight: 500; text-decoration: none; }
+.side-link:hover { text-decoration: underline; }
+
+/* reply stats: a divided strip sized for the popup */
+#perf .kpis { margin: 0 -16px; border-radius: 0; background: none; }
+#perf .kpi { padding: 0 12px 0 16px; }
+#perf .kpi + .kpi { padding-left: 14px; }
+#perf .kpi-value { margin-top: 2px; font-size: 18px; line-height: 24px; }
+#perf .kpi-value small { font-size: var(--fs-small); }
+
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; cursor: pointer; }
+.switch-row + .switch-row { box-shadow: inset 0 1px 0 var(--rule); }
+.switch-row span { font-size: 13px; }
+
+.foot-links { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: var(--fs-small); line-height: 16px; }
+.foot-links a { color: var(--muted); }
+.foot-links a:hover { color: var(--text); }
+
+/* ---- first run: the welcome prompt replaces the popup until you import or skip ---- */
+.welcome p { margin-top: 6px; }
+.welcome-actions { display: flex; gap: 8px; margin-top: 12px; }
+body > [hidden] { display: none !important; }

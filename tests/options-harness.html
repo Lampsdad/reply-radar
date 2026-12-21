@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reply Radar options harness</title>
+  <!-- Dev-only: renders src/options/options.html with synthetic learning data.
+       Serve the repo root and open /tests/options-harness.html -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <base href="../src/options/">
+</head>
+<body>
+  <div id="mount"></div>
+  <script src="../shared/util.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="../shared/curves.js"></script>
+  <script src="../shared/field.js"></script>
+  <script src="../shared/weights.js"></script>
+  <script src="../shared/relevance.js"></script>
+  <script src="../shared/topic.js"></script>
+  <script src="../shared/coach.js"></script>
+  <script src="../shared/reach.js"></script>
+  <script src="../shared/scoring.js"></script>
+  <script src="../shared/learn.js"></script>
+  <script>
+    (async function () {
+      const errors = [];
+      addEventListener('error', (e) => errors.push('ERROR: ' + e.message + ' @' + e.filename + ':' + e.lineno));
+      addEventListener('unhandledrejection', (e) => errors.push('REJECTION: ' + (e.reason && e.reason.stack || e.reason)));
+
+      const C = window.Clout;
+      const EPOCH = 1288834974657n;
+      const idAt = (ms, seq) => String(((BigInt(Math.round(ms)) - EPOCH) << 22n) + BigInt(seq));
+      let seed = 42;
+      const rand = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
+      const now = Date.now();
+      const S = C.settings.normalize({ myHandle: 'DemoUser', nicheKeywords: ['startup'], favoriteAuthors: ['ada_builds'] });
+      const me = C.settings.effectiveMe(S, { handleL: 'demouser', followers: 800 });
+
+      // Reply log: 60 settled replies with snapshots, outcomes = prediction × 2 × noise.
+      const replyLog = {};
+      const authors = ['ada_builds', 'calm_investor', 'indie_sam', 'kai_writes', 'devon_ships'];
+      for (let i = 0; i < 60; i++) {
+        const replyAt = now - (14 + i * 9) * 3600e3;
+        const ageMin = 3 + rand() * 200;
+        const followers = Math.round(10 ** (3 + rand() * 3.5));
+        const parent = {
+          id: idAt(replyAt - ageMin * 60000, i), source: 'gql', authorId: '1', handle: authors[i % 5], followers,
+          createdAt: replyAt - ageMin * 60000, capturedAt: replyAt, text: i % 3 ? 'startup advice thread' : 'random thoughts?',
+          lang: 'en', likes: 50, retweets: 3, replies: Math.floor(10 ** (rand() * 2.5)), quotes: 0, views: Math.round(followers * 0.1), followsYou: i % 4 === 0,
+        };
+        const r = C.scoring.scoreTweet(parent, { settings: S, me, now: replyAt, models: null });
+        const id = idAt(replyAt, i);
+        replyLog[id] = {
+          id, parentId: parent.id, parentHandle: parent.handle, createdAt: replyAt, text: 'Great point, here is my take #' + i,
+          snapshot: r.snapshot, parent: { handle: parent.handle, followers },
+          style: C.coach.styleOf(i % 2 ? 'Short one?' : 'A longer reply that goes into a bit more detail about the topic at hand', { hasMedia: i % 5 === 0 }),
+          metrics: { views: Math.round(r.est * 2 * Math.exp((rand() - 0.5))), likes: 2, replies: 0, retweets: 0, observedAt: now },
+          replyBack: i % 17 === 0,
+        };
+      }
+      // View-curve tracks from a Weibull curve.
+      const curveTracks = {};
+      for (let i = 0; i < 400; i++) {
+        const f = Math.round(10 ** (2.5 + rand() * 4));
+        const total = f * 0.15 * Math.exp(rand() - 0.5);
+        const c = now - (2 + rand() * 40) * 3600e3;
+        const Fw = (t) => 1 - Math.exp(-Math.pow(t / 200, 0.85));
+        const a1 = 5 + rand() * 60;
+        const a2 = a1 + 30 + rand() * 300;
+        curveTracks[idAt(c, i)] = { f, c, s: [[a1, Math.round(total * Fw(a1))], [a2, Math.round(total * Fw(a2))]] };
+      }
+      // Field observations (others' replies).
+      const threadObs = {};
+      for (let i = 0; i < 400; i++) {
+        const rv = Math.round(10 ** (3 + rand() * 3));
+        const ra = 300 + rand() * 1000;
+        const d = rand() * 200;
+        const rr = Math.round(10 ** (rand() * 3));
+        const ratio = (1 - Math.exp(-d / 240)) / (1 - Math.exp(-ra / 240));
+        const after = rv * (1 - ratio);
+        const v = Math.round(after * 0.03 * Math.pow(1 + (rr * ratio) / 10, -1.2) * Math.exp(rand() - 0.5));
+        threadObs['r' + i] = { rf: null, rv, ra, rr, d, v, p: rand() < 0.3 ? 1 : 0, t: now };
+      }
+      const followerLog = [];
+      for (let i = 60; i >= 0; i--) followerLog.push([now - i * 6 * 3600e3, 800 + (60 - i) * 3]);
+      const relevance = C.relevance.empty();
+      for (let i = 0; i < 25; i++) C.relevance.add(relevance, C.relevance.tokenize('bootstrapped saas founders revenue growth'), 'pos', 'indie_sam');
+      for (let i = 0; i < 60; i++) C.relevance.add(relevance, C.relevance.tokenize('football match tonight league'), 'bg');
+      const authorStats = {
+        ada_builds: { hours: { 14: 6, 15: 4, 16: 2 }, updatedAt: now }, calm_investor: { hours: { 2: 3, 3: 3 }, updatedAt: now },
+        interp_lab: { handle: 'interp_lab', name: 'Interp Lab', followers: 21000, tier: 'lab', tierLabel: 'AnthropicAI', n: 8, nTopic: 7, convos: ['1', '2'], updatedAt: now },
+        mitprof: { handle: 'mitprof', name: 'Theory Prof', followers: 9900, tier: 'research', n: 3, nTopic: 2, replyBacks: ['5'], updatedAt: now },
+        llm_builder: { handle: 'llm_builder', followers: 4200, tier: null, n: 6, nTopic: 5, updatedAt: now },
+      };
+
+      const postLog = {};
+      for (let i = 0; i < 100; i++) {
+        const createdAt = now - (4 + i * 0.65) * 864e5;
+        const kind = i % 2 ? 'quote' : 'post';
+        const photo = i % 4 < 2;
+        const id = idAt(createdAt, i);
+        const views = Math.round((kind === 'quote' ? 750 : 500) * (photo ? 3 : 1) * Math.exp(rand() - 0.5));
+        postLog[id] = {
+          id, kind, createdAt, text: `${photo ? 'A startup lesson with a photo' : 'A brief thought about building software'} ${i}`,
+          len: 80 + i % 4 * 50, question: i % 3 === 0, emoji: false, mediaTypes: photo ? ['photo'] : [], urlCount: 0,
+          topics: photo ? ['startup', 'lesson'] : ['software', 'building'], hashtagCount: 0,
+          followersAtPost: 800, samples: [[60, 100, photo ? 20 : 5, photo ? 4 : 1, photo ? 3 : 0, 0, 0], [1500, views, 30, 3, 2, 1, 4]],
+          metrics: { views: views + 100, observedAt: now, likes: 40, replies: 4, reposts: 3, quotes: 1, bookmarks: 5 },
+          quoted: kind === 'quote' ? { atQuote: true, followers: 20000, ageMin: 30 } : null,
+        };
+      }
+      const query = new URLSearchParams(location.search);
+      if (query.has('empty')) for (const id of Object.keys(postLog)) delete postLog[id];
+      const db = { settings: S, profile: { handleL: 'demouser', followers: 980, premium: false }, replyLog, postLog, curveTracks, threadObs, followerLog, myPosts: {}, relevance, feedback: {}, authorStats };
+      // ?welcome: a brand-new install (no data, default settings), so the first-run welcome shows.
+      if (query.has('welcome')) Object.assign(db, { settings: C.settings.normalize(), profile: {}, replyLog: {}, postLog: {}, curveTracks: {}, threadObs: {}, followerLog: [], authorStats: {} });
+      const listeners = [];
+      window.chrome = {
+        storage: {
+          local: {
+            async get(keys) {
+              if (keys == null) return structuredClone(db);
+              const out = {};
+              for (const k of [].concat(keys)) if (k in db) out[k] = structuredClone(db[k]);
+              return out;
+            },
+            async set(obj) {
+              const changes = Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, { newValue: structuredClone(v) }]));
+              Object.assign(db, structuredClone(obj));
+              listeners.forEach((fn) => fn(changes, 'local'));
+            },
+            async getBytesInUse() { return JSON.stringify(db).length; },
+          },
+          onChanged: { addListener(fn) { listeners.push(fn); } },
+        },
+      };
+
+      const html = await (await fetch('options.html')).text();
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      parsed.head.querySelectorAll('link[rel="stylesheet"]').forEach((l) => document.head.appendChild(l));
+      const body = parsed.body;
+      body.querySelectorAll('script').forEach((s) => s.remove());
+      document.getElementById('mount').replaceWith(...body.childNodes);
+      const demo = document.createElement('p');
+      demo.textContent = 'Demo data: these results are synthetic, not your account history.';
+      demo.className = 'pill warn';
+      demo.style.cssText = 'margin:0 0 20px;height:auto;padding:5px 10px;line-height:16px;white-space:normal';
+      document.querySelector('main').prepend(demo);
+      // Each area is its own view: ?show=<view> opens it the way a link from the popup would.
+      if (query.get('show')) location.hash = query.get('show');
+      const s = document.createElement('script');
+      s.src = 'options.js';
+      document.body.appendChild(s);
+      if (query.has('exercise')) setTimeout(async () => {
+        const checks = {};
+        const fire = (id, value) => { const e = document.getElementById(id); e.value = value; e.dispatchEvent(new Event('input', { bubbles: true })); };
+        fire('draft-text', 'What has helped your startup grow?');
+        fire('draft-media', '');
+        const baseline = document.getElementById('draft-estimate').textContent;
+        fire('draft-media', 'photo');
+        checks.draftResponds = document.getElementById('draft-estimate').textContent !== baseline;
+        fire('draft-kind', 'quote');
+        checks.quoteDraft = document.getElementById('draft-estimate').textContent.includes('quote posts');
+        const backup = structuredClone(db.postLog);
+        window.confirm = () => true;
+        document.getElementById('clear-posts').click();
+        await new Promise((r) => setTimeout(r, 5500));
+        checks.clear = Object.keys(db.postLog).length === 0 && document.getElementById('recent-posts').textContent.includes('Import from X');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([JSON.stringify({ postLog: backup })], 'test-backup.json', { type: 'application/json' }));
+        const input = document.getElementById('import-file');
+        input.files = transfer.files;
+        const imported = new Promise((resolve) => listeners.push((changes) => {
+          if (changes.postLog && Object.keys(changes.postLog.newValue).length === 100) resolve();
+        }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        await imported;
+        await new Promise((r) => setTimeout(r, 5500));
+        checks.import = Object.keys(db.postLog).length === 100 && document.querySelectorAll('#recent-posts tbody tr').length === 50;
+        checks.draftPreserved = document.getElementById('draft-text').value === 'What has helped your startup grow?';
+        document.body.dataset.exercise = JSON.stringify({ checks, errors });
+      }, 3000);
+      setTimeout(() => {
+        const target = new URLSearchParams(location.search).get('show');
+        if (target) document.querySelectorAll('main > section').forEach((sec) => { if (sec.id !== target) sec.style.display = 'none'; });
+        const sections = ['#kpis', '#buckets', '#learn-cards', '#learn-weights', '#suggest', '#followers', '#coach-style', '#coach-time', '#coach-authors', '#post-kpis', '#reach-summary', '#post-formats', '#recent-posts', '#draft-estimate'];
+        document.body.dataset.harness = JSON.stringify({
+          errors,
+          filled: Object.fromEntries(sections.map((q) => [q, (document.querySelector(q) || {}).textContent ? document.querySelector(q).textContent.trim().length : 0])),
+          learnStatus: [...document.querySelectorAll('#learning .status')].map((e) => e.textContent),
+        });
+      }, 2500);
+    })();
+  </script>
+</body>
+</html>

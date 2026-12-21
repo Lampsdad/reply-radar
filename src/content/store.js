@@ -1,0 +1,169 @@
+// Persistence for the learning datasets (storage.local, unlimitedStorage).
+//
+// Every change is a small function that edits a dataset in place. It runs on
+// the in-memory copy right away, and again on a freshly read stored copy when
+// flushing. Replaying edits (rather than writing our whole copy) means several
+// open X tabs merge their data instead of overwriting each other's.
+//
+// Flushes are serialised: one at a time per tab (promise chain) and one at a
+// time across tabs (Web Lock; all x.com tabs share a lock manager), so no
+// read-modify-write can interleave with another and drop its edits.
+(function (root) {
+  'use strict';
+  // Firefox's browser namespace provides promises; older Chromium uses chrome.
+  const ext = globalThis.browser ?? globalThis.chrome;
+  const NS = (root.Clout = root.Clout || {});
+
+  const LOCK = 'reply-radar-store';
+  const WRITER_KEY = '__rrWriter'; // stored with every flush so a tab can tell its own writes apart
+  const TAB_ID = Math.random().toString(36).slice(2);
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+
+  // How long a flush waits for another tab's lock before taking it. An X tab left open from
+  // before the extension was reloaded can hold the lock for good.
+  const LOCK_WAIT_MS = 10000;
+
+  /**
+   * Run fn (async) holding the cross-tab lock, settling with its result.
+   * - Without the Web Locks API, fn runs unlocked: only the per-tab chain serialises flushes.
+   * - In Firefox, a content script sees the page's lock manager through an Xray wrapper, which
+   *   may not read a promise made here ("Permission denied to access property 'then'"): the
+   *   request then fails at once and the lock is not held. So the lock gets a promise of the
+   *   page's own (exportFunction), and if the request fails anyway, fn runs unlocked rather
+   *   than the write being lost.
+   * - If the lock isn't granted within LOCK_WAIT_MS, the lock is stolen from its holder (most likely a
+   *   tab orphaned by an extension reload, which never lets go); if that fails too, fn runs unlocked.
+   *   A late grant of the first request is released at once.
+   */
+  function lockedRun(fn) {
+    const locks = globalThis.navigator && globalThis.navigator.locks;
+    if (!locks || typeof locks.request !== 'function') return fn();
+    const page = typeof exportFunction === 'function' && typeof window !== 'undefined' && window.wrappedJSObject;
+    return new Promise((resolve, reject) => {
+      let started = false;
+      let timer = 0;
+      const start = () => {
+        if (started) return null;
+        started = true;
+        clearTimeout(timer);
+        const done = Promise.resolve().then(fn);
+        done.then(resolve, reject);
+        return done;
+      };
+      const held = () => {
+        const done = start() || Promise.resolve();
+        if (!page) return done;
+        // eslint-disable-next-line no-undef
+        return new page.Promise(exportFunction((settle) => { done.then(() => settle(), () => settle()); }, page));
+      };
+      timer = setTimeout(() => {
+        try {
+          locks.request(LOCK, { steal: true }, held).then(null, () => start());
+        } catch (_) {
+          start();
+        }
+      }, LOCK_WAIT_MS);
+      try {
+        locks.request(LOCK, held).then(null, () => start());
+      } catch (_) {
+        start();
+      }
+    });
+  }
+
+  /**
+   * @param defaults  { [key]: initial value }
+   * @param delays    { [key]: flush delay in ms } (big datasets flush less often)
+   */
+  function createStore({ defaults, delays = {}, defaultDelay = 3000 }) {
+    const data = {};
+    const pending = {}; // edits not yet being written
+    const inflight = {}; // edits being written right now
+    const timers = {};
+    let chain = Promise.resolve();
+    let seq = 0;
+
+    const alive = () => {
+      try { return !!(ext.runtime && ext.runtime.id); } catch (_) { return false; }
+    };
+    const withLock = (fn) => lockedRun(fn);
+
+    async function load() {
+      const keys = Object.keys(defaults);
+      let got = {};
+      if (alive()) {
+        try { got = await ext.storage.local.get(keys); } catch (_) { /* extension reloaded */ }
+      }
+      for (const k of keys) data[k] = got[k] != null ? got[k] : clone(defaults[k]);
+      return data;
+    }
+
+    function mutate(key, fn) {
+      fn(data[key]);
+      (pending[key] = pending[key] || []).push(fn);
+      if (!timers[key]) timers[key] = setTimeout(() => flush([key]), delays[key] ?? defaultDelay);
+    }
+
+    function flush(keys = Object.keys(pending)) {
+      chain = chain.then(() => write(keys)).catch((err) => console.debug('[Reply Radar] could not save', err));
+      return chain;
+    }
+
+    async function write(keys) {
+      const todo = [];
+      for (const k of keys) {
+        clearTimeout(timers[k]);
+        timers[k] = 0;
+        if (pending[k] && pending[k].length) {
+          inflight[k] = pending[k];
+          todo.push(k);
+        }
+        delete pending[k];
+      }
+      if (!todo.length) return;
+      if (!alive()) {
+        for (const k of todo) delete inflight[k];
+        return;
+      }
+      try {
+        await withLock(async () => {
+          const stored = await ext.storage.local.get(todo);
+          const out = { [WRITER_KEY]: { tab: TAB_ID, seq: ++seq, keys: todo } };
+          for (const k of todo) {
+            const v = stored[k] != null ? stored[k] : clone(defaults[k]);
+            for (const fn of inflight[k]) fn(v);
+            out[k] = v;
+          }
+          await ext.storage.local.set(out);
+        });
+      } finally {
+        for (const k of todo) delete inflight[k];
+      }
+    }
+
+    /**
+     * Apply a storage.onChanged event: adopt the new stored values, then
+     * replay our own edits that aren't in them yet. Our own write already
+     * contains its in-flight edits; another tab's write doesn't.
+     */
+    function applyChanges(changes) {
+      const w = changes[WRITER_KEY] && changes[WRITER_KEY].newValue;
+      const own = !!(w && w.tab === TAB_ID);
+      for (const key of Object.keys(changes)) {
+        if (!Object.prototype.hasOwnProperty.call(defaults, key)) continue;
+        const value = changes[key].newValue;
+        data[key] = value != null ? value : clone(defaults[key]);
+        if (!own) for (const fn of inflight[key] || []) fn(data[key]);
+        for (const fn of pending[key] || []) fn(data[key]);
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush();
+    });
+
+    return { data, load, mutate, flush, applyChanges };
+  }
+
+  NS.store = { createStore, WRITER_KEY };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

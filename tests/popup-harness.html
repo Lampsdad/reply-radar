@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Reply Radar popup harness</title>
+  <!-- Dev-only: renders src/popup/popup.html with a chrome.* shim.
+       Serve the repo root and open /tests/popup-harness.html
+       ?empty=1 shows a new install with no data. -->
+  <base href="../src/popup/">
+  <style>html { background: #333; } body { margin: 24px auto; }</style>
+</head>
+<body>
+  <div id="mount"></div>
+  <script src="../shared/util.js"></script>
+  <script src="../shared/settings.js"></script>
+  <script src="../shared/learn.js"></script>
+  <script>
+    (async function () {
+      const q = new URLSearchParams(location.search);
+      const now = Date.now();
+      const replyLog = {};
+      if (!q.has('empty')) {
+        const views = [41, 88, 120, 160, 210, 260, 312, 340, 410, 520, 760, 1280, 2210, 95, 150, 61];
+        views.forEach((v, i) => {
+          const id = String(1800000000000000000n + BigInt(i));
+          replyLog[id] = {
+            id, parentId: 'p' + i, parentHandle: ['nora_ml', 'interp_lab', 'mitprof', 'llm_builder'][i % 4],
+            createdAt: now - (14 + i * 10) * 3600e3, text: 'Reply ' + i,
+            snapshot: { score: 30 + (i * 7) % 60, predicted: v * (0.6 + (i % 5) * 0.2) },
+            metrics: { views: v, observedAt: now }, replyBack: i % 6 === 0,
+          };
+        });
+        replyLog.pending = { id: 'pending', parentId: 'pp', parentHandle: 'nora_ml', createdAt: now - 3 * 3600e3, text: 'New', metrics: { views: 30, observedAt: now } };
+      }
+      const db = {
+        settings: { myHandle: 'DemoUser' },
+        profile: q.has('empty') ? {} : { handleL: 'demouser', followers: 32, premium: true, followersFrom: 'page' },
+        replyLog,
+      };
+      window.chrome = {
+        runtime: { openOptionsPage() {}, getURL: (f) => '/' + f },
+        storage: { local: { async get(keys) { const o = {}; for (const k of [].concat(keys)) if (k in db) o[k] = structuredClone(db[k]); return o; }, async set(v) { Object.assign(db, v); } } },
+        tabs: { create() {} },
+      };
+      const html = await (await fetch('popup.html')).text();
+      const parsed = new DOMParser().parseFromString(html, 'text/html');
+      parsed.head.querySelectorAll('link[rel="stylesheet"]').forEach((l) => document.head.appendChild(l));
+      const body = parsed.body;
+      body.querySelectorAll('script').forEach((s) => s.remove());
+      document.getElementById('mount').replaceWith(...body.childNodes);
+      const s = document.createElement('script');
+      s.src = 'popup.js';
+      document.body.appendChild(s);
+      // Chrome caps a popup at 600px tall: report the rendered height for headless checks.
+      setTimeout(() => { document.documentElement.dataset.height = Math.ceil(document.body.getBoundingClientRect().height); }, 1500);
+    })();
+  </script>
+</body>
+</html>

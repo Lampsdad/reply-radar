@@ -1,0 +1,85 @@
+{
+  "manifest_version": 3,
+  "name": "Reply Radar for X",
+  "short_name": "Reply Radar",
+  "version": "1.6.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "reply-radar@clout-extension.local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "description": "Finds the X posts worth replying to and learns what grows your reach. Everything stays in your browser.",
+  "homepage_url": "https://github.com/Lampsdad/reply-radar",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Reply Radar",
+    "default_popup": "src/popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "options_ui": {
+    "page": "src/options/options.html",
+    "open_in_tab": true
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "scripts": ["src/background.js"]
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "src/inject/hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "src/shared/util.js",
+        "src/shared/settings.js",
+        "src/shared/parser.js",
+        "src/shared/curves.js",
+        "src/shared/field.js",
+        "src/shared/weights.js",
+        "src/shared/relevance.js",
+        "src/shared/topic.js",
+        "src/shared/coach.js",
+        "src/shared/reach.js",
+        "src/shared/scoring.js",
+        "src/shared/learn.js",
+        "src/content/dom.js",
+        "src/content/store.js",
+        "src/content/snapshot.js",
+        "src/content/ui.js",
+        "src/content/main.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

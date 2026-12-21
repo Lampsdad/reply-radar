@@ -1,0 +1,35 @@
+name: Release
+
+# Push a tag such as v1.6.0 (matching manifest.json) to build the ZIPs and publish a GitHub release
+# with them attached. The release notes are that version's section of CHANGELOG.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
+      - name: Tag matches manifest.json
+        run: |
+          VERSION=$(node -p 'require("./manifest.json").version')
+          test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME does not match manifest version $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Build the ZIPs
+        run: python3 scripts/package.py
+      - name: Fresh-install smoke test (headless Firefox)
+        run: node scripts/smoke.mjs
+      - name: Release notes from CHANGELOG.md
+        run: awk -v v="## $VERSION" '$0 == v {f=1; next} /^## /{f=0} f' CHANGELOG.md > notes.md
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Reply Radar $VERSION" --notes-file notes.md
