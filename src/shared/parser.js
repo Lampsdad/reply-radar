@@ -203,8 +203,12 @@
         return;
       }
       if (isTweetNode(node)) {
-        const t = parseTweet(node, promoted, limited);
-        if (t) addTweet(t);
+        try {
+          const t = parseTweet(node, promoted, limited);
+          if (t) addTweet(t);
+        } catch (err) { // one post in a form X hasn't used before shouldn't cost the rest of the response
+          console.debug('[Reply Radar] skipped a post it could not read', err);
+        }
         // Quoted / reposted posts nested inside are separate, non-promoted posts.
         for (const k of Object.keys(node)) {
           const v = node[k];

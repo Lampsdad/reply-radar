@@ -221,3 +221,12 @@ test('readable text shows links the way X does, not as t.co addresses', () => {
   assert.equal(parser.readable('see https://t.co/zzz', p.links), 'see https://t.co/zzz', 'an unknown link stays');
   assert.equal(parser.readable('see https://t.co/zzz', undefined), 'see https://t.co/zzz');
 });
+
+test('a post in a form it cannot read does not cost the others in the response', () => {
+  const author = F.user({ id: '17', handle: 'writer' });
+  const odd = F.tweet({ id: F.idAt(NOW, 7), author });
+  odd.legacy.extended_entities = { media: { type: 'photo' } };
+  const good = F.tweet({ id: F.idAt(NOW, 8), author });
+  const { tweets } = parser.extract(F.timeline([odd, good].map((t) => F.entry(t))));
+  assert.deepEqual(tweets.map((t) => t.id), [good.rest_id]);
+});
