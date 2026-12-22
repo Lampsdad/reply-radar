@@ -173,7 +173,12 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), Math.max(1600, msg.length * 60)); // time to read it
   }
 
+  let closing = false;
   async function saveSettings(patch, msg = 'Saved') {
+    if (closing) { // no time left to read what is stored first
+      ext.storage.local.set({ settings: Settings.normalize({ ...S, ...patch }) });
+      return;
+    }
     S = await Settings.save(patch);
     models = Learn.fitAll(data, S);
     renderAll();
@@ -183,9 +188,20 @@
   // An author is a favorite or ignored, never both: naming them in one list takes them off the other.
   const OTHER_LIST = { favoriteAuthors: ['ignoredAuthors', 'ignored'], ignoredAuthors: ['favoriteAuthors', 'a favorite'] };
 
+  // A field saves when you leave it. Closing the page or going to another tab with the cursor still in one counts
+  // as leaving it, but fires no change event by itself.
+  let typing = null;
+  const leaveField = () => { if (typing) typing.dispatchEvent(new Event('change')); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leaveField(); });
+  addEventListener('pagehide', () => { closing = true; leaveField(); closing = false; });
+
   for (const el of document.querySelectorAll('[data-key]')) {
-    if (el.type === 'range') el.addEventListener('input', () => showValue(el));
+    el.addEventListener('input', () => {
+      typing = el;
+      if (el.type === 'range') showValue(el);
+    });
     el.addEventListener('change', () => {
+      typing = null;
       const { key } = el.dataset;
       const [lo, hi] = Settings.NUM_RANGES[key] || [];
       const range = `${lo?.toLocaleString()} to ${hi?.toLocaleString()}`;
@@ -861,20 +877,24 @@
     toast('Post and quote log cleared');
   });
 
+  // What background.js starts a new install with.
+  const browserLanguages = () => Settings.normalize({ languages: [...navigator.languages] }).languages.slice(0, 2);
+
   $('#reset').addEventListener('click', async () => {
     if (!confirm('Reset all settings to defaults? Your data is kept.')) return;
-    await ext.storage.local.set({ settings: Settings.normalize({ myHandle: S.myHandle }) });
+    await ext.storage.local.set({ settings: Settings.normalize({ myHandle: S.myHandle, languages: browserLanguages() }) });
+    typing = null;
+    for (const el of document.querySelectorAll('[aria-invalid]')) el.removeAttribute('aria-invalid');
     await reloadAll();
     toast('Settings reset');
   });
 
   $('#delete-all').addEventListener('click', async () => {
     if (!confirm('Delete everything Reply Radar has stored in this browser: replies, posts, follower history, what it learned, your handle and all settings? This cannot be undone.')) return;
-    const { languages } = Settings.normalize({ languages: [...navigator.languages] });
     await ext.storage.local.clear();
     await new Promise((r) => setTimeout(r, 700)); // an X tab may have been in the middle of saving
     await ext.storage.local.clear();
-    await ext.storage.local.set({ settings: { languages: languages.slice(0, 2) } }); // background.js does this on install
+    await ext.storage.local.set({ settings: { languages: browserLanguages() } });
     location.href = location.pathname; // as after a fresh install
   });
 

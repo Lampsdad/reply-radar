@@ -75,6 +75,15 @@
     });
   }
 
+  // An open X tab finds the handle just after setup, and an import may finish while this is open.
+  ext.storage.onChanged?.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const handle = changes.settings && Settings.normalize(changes.settings.newValue).myHandle;
+    const step = (o) => (o ? `${o.done} ${o.how}` : '');
+    const moved = changes.onboarding && step(changes.onboarding.oldValue) !== step(changes.onboarding.newValue);
+    if (moved || (changes.settings && handle !== S.myHandle)) location.reload();
+  });
+
   // "#rr-catchup=14": the X tab scrolls back two weeks for you (content/main.js, catch-up). It reads
   // your Replies tab, then your Posts tab, so this refreshes both. Without a handle there is no
   // profile to open, so it imports instead: that finds the account logged in to X.

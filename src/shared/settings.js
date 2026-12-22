@@ -62,16 +62,23 @@
   const RESERVED_PATHS = new Set(['home', 'explore', 'search', 'notifications', 'messages', 'settings', 'i', 'compose', 'login', 'logout', 'signup', 'tos', 'privacy']);
 
   // The languages X tags posts with. People also write a language's name, in English or in the language itself.
-  const LANG_CODES = ('am ar bg bn bo ca cs cy da de dv el en es et eu fa fi fr gu he hi ht hu hy id is it ja ka km kn ko ' +
+  const LANG_CODES = ('am ar bg bn bo bs ca ckb cs cy da de dv el en es et eu fa fi fr gu he hi hr ht hu hy id is it ja ka km kn ko ' +
     'lo lt lv ml mr my ne nl no or pa pl ps pt ro ru sd si sk sl sr sv ta te th tl tr ug uk ur vi zh').split(' ');
-  // Codes a browser or a person may use for a language X tags with another one.
-  const LANG_ALIAS = { fil: 'tl', nb: 'no', nn: 'no', iw: 'he', in: 'id' };
+  // Codes a browser uses for a language X tags with another one, and country codes people type for a language.
+  const LANG_ALIAS = { fil: 'tl', nb: 'no', nn: 'no', jp: 'ja', kr: 'ko', cn: 'zh', tw: 'zh', vn: 'vi', cz: 'cs', dk: 'da', se: 'sv', gr: 'el', ua: 'uk', br: 'pt' };
   let langNames = null; // lower-case name -> code, built the first time a name is typed
   function langCode(item) {
     const s = item.trim().toLowerCase();
     if (/^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/.test(s)) {
-      const code = s.split(/[-_]/)[0];
-      return LANG_ALIAS[code] || code;
+      const typed = s.split(/[-_]/)[0];
+      if (LANG_ALIAS[typed]) return LANG_ALIAS[typed];
+      if (LANG_CODES.includes(typed)) return typed;
+      try { // "eng" and "ger" stand for "en" and "de"; "abc" for nothing
+        const code = Intl.getCanonicalLocales(typed)[0].split('-')[0];
+        return new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' }).of(code) ? LANG_ALIAS[code] || code : null;
+      } catch (_) {
+        return null;
+      }
     }
     if (!langNames) {
       langNames = new Map([['mandarin', 'zh'], ['cantonese', 'zh'], ['farsi', 'fa'], ['filipino', 'tl'], ['tagalog', 'tl']]);
@@ -102,7 +109,10 @@
         add(whole);
         continue;
       }
-      for (const word of item.split(/\s+/).filter(Boolean)) {
+      const words = item.split(/\s+/).filter(Boolean);
+      const prose = words.some((w) => w.length > 3); // "English and German", where "or" isn't Odia
+      for (const word of words) {
+        if (prose && /^(?:and|or)$/i.test(word)) continue;
         const code = langCode(word);
         if (code) add(code);
         else bad.push(word);

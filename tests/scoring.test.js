@@ -156,6 +156,9 @@ test('muted keywords and foreign languages are penalised', () => {
 test('language and handle settings are cleaned up', () => {
   assert.deepEqual(settings.normalize({ languages: 'en es' }).languages, ['en', 'es']);
   assert.deepEqual(settings.normalize({ languages: ['fil', 'nb-NO', 'iw'] }).languages, ['tl', 'no', 'he'], 'the codes X uses');
+  assert.deepEqual(settings.normalize({ languages: ['eng', 'ger', 'jp', 'KR', 'hr', 'sw', 'or'] }).languages, ['en', 'de', 'ja', 'ko', 'hr', 'sw', 'or']);
+  assert.deepEqual(settings.normalize({ languages: ['English and German or Spanish'] }).languages, ['en', 'de', 'es']);
+  assert.deepEqual(settings.badEntries('languages', ['abc', 'and', 'eng', 'Klingon']), ['abc', 'and', 'Klingon']);
   assert.deepEqual(settings.normalize({ languages: ['en-US', 'EN', 'pt_BR', 'english', '!!'] }).languages, ['en', 'pt']);
   assert.equal(settings.normalize({ myHandle: 'https://x.com/home' }).myHandle, '');
   assert.deepEqual(settings.normalize({ myHandle: 'DemoUser', otherAccounts: ['demouser', 'Second'] }).otherAccounts, ['Second']);
