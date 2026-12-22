@@ -493,6 +493,10 @@
     const rebuiltUsed = Object.values(data.replyLog).filter((e) => e && e.snapshot && e.snapshot.est && Learn.isSettled(e)).length;
 
     const rs = Relevance.stats(data.relevance || Relevance.empty());
+    // The model counts a rated post double (main.js, onFeedback); here posts are counted.
+    const votes = Object.values((data.relevance && data.relevance.fb) || {});
+    const up = votes.filter((f) => f && f.v > 0).length;
+    const down = votes.filter((f) => f && f.v < 0).length;
     const relOn = S.useRelevance && rs.nPos >= 15 && rs.nNeg + 0.25 * rs.nBg >= 15;
 
     const on = [curveOn, fieldOn, weightsOn, relOn].filter(Boolean).length;
@@ -525,11 +529,11 @@
       ], 'Off by ×4 means a reply got four times more or fewer views than predicted: single replies vary a lot, groups of them much less. Learns from settled replies with a reply-time score: live when Reply Radar saw you post the reply, rebuilt from the post it answers when it didn’t (replies from the X app; Import from X). ' +
         'Switches to learned values only when they predict held-out replies better than the defaults. Recent replies count more.'),
       card('Your interests', relOn, !S.useRelevance ? 'Off' : relOn ? 'Active' : 'Warming up', [
-        ['Posts you replied to or rated up', U.fmtNum(rs.nPos)],
-        ['Posts you rated down', U.fmtNum(rs.nNeg)],
+        ['Posts you replied to or rated up', U.fmtNum(Math.max(up, rs.nPos - up))],
+        ['Posts you rated down', U.fmtNum(Math.max(down, rs.nNeg - down))],
         ['Background posts sampled', U.fmtNum(rs.nBg)],
         ['Words learned', U.fmtNum(rs.vocab)],
-      ], 'Raises posts like the ones you reply to and rate up, and lowers the kind you rate down. Starts after about 15 posts you replied to or rated up and 60 background ones.'),
+      ], 'Raises posts like the ones you reply to and rate up, and lowers the kind you rate down. Starts after about 15 posts you replied to or rated up and 60 background ones; a rating counts as two.'),
     ];
     // Two columns of two cards: the long view-curve card with interests, the two reply cards together.
     $('#learn-cards').innerHTML = `<div class="span-6 stack">${cards[0]}${cards[3]}</div><div class="span-6 stack">${cards[1]}${cards[2]}</div>`;

@@ -39,6 +39,17 @@
   const LIGHT_MIN_LUMA = 128;
   const DIM_MIN_BLUE_OVER_RED = 12;
 
+  /**
+   * An element of ours to put on the page. It is hidden, and shown by content.css alone: Firefox takes that file away
+   * when the extension is removed or switched off, and then nothing of ours stays behind on an open page. (Not with
+   * the `hidden` attribute: X's Grok brings a "[hidden] { display: none !important }" that no rule of ours beats.)
+   */
+  function part(tag) {
+    const el = document.createElement(tag);
+    el.style.display = 'none';
+    return el;
+  }
+
   /** Match X's display setting (Light, Dim, Lights out) from the page ground it paints. */
   function syncTheme() {
     const body = document.body;
@@ -118,8 +129,7 @@
     }
     if (!badge) {
       if (!document.documentElement.dataset.cloutTheme) syncTheme();
-      badge = document.createElement('div');
-      badge.hidden = true; // until content.css shows it (see there)
+      badge = part('div');
       badge.setAttribute('role', 'button');
       badge.tabIndex = 0;
       badge.innerHTML = '<span class="clout-badge-score"></span><span class="clout-badge-est"></span>';
@@ -258,9 +268,8 @@
       if (!this.el) {
         // Firefox re-injects content scripts into open tabs after an update; drop the old instance's tooltip.
         document.getElementById('clout-tooltip')?.remove();
-        this.el = document.createElement('div');
+        this.el = part('div');
         this.el.id = 'clout-tooltip';
-        this.el.hidden = true;
         this.el.setAttribute('role', 'dialog');
         this.el.setAttribute('aria-label', 'Reply Radar score details');
         this.el.tabIndex = -1; // takes the focus when a badge is opened from the keyboard
@@ -277,7 +286,7 @@
       el.innerHTML = tooltipHtml(data.rec, data.res, pinned);
       if (focused > -2) this.focus(Math.max(0, focused)); // pressing a button repaints it: stay there
       el.classList.toggle('pinned', pinned);
-      el.style.display = 'block';
+      el.classList.add('open');
       // A short window makes it scroll: another post's details start at the top, a re-render keeps the place.
       if (this.shown !== badge) el.scrollTop = 0;
       this.shown = badge;
@@ -295,7 +304,7 @@
       if (this.pinned && !force) return;
       this.pinned = null;
       this.shown = null;
-      if (this.el) this.el.style.display = 'none';
+      if (this.el) this.el.classList.remove('open');
     },
     focus(i = 0) {
       const buttons = this.el.querySelectorAll('button');
@@ -406,9 +415,8 @@
       if (this.el) return;
       syncTheme();
       document.getElementById('clout-panel')?.remove(); // an old instance's (see tooltip.ensure)
-      const el = document.createElement('section');
+      const el = part('section');
       el.id = 'clout-panel';
-      el.hidden = true;
       el.setAttribute('aria-label', 'Reply Radar: top posts to reply to');
       el.innerHTML = `
         <div class="clout-p-head" title="Drag to move">
@@ -532,7 +540,7 @@
       }
       this.mount();
       syncTheme();
-      this.el.style.display = hidden ? 'none' : '';
+      this.el.classList.toggle('away', hidden);
       this.el.classList.toggle('collapsed', S.panelCollapsed);
       const btn = this.el.querySelector('[data-act="collapse"]');
       btn.setAttribute('aria-label', S.panelCollapsed ? 'Expand the panel' : 'Collapse the panel');
@@ -612,9 +620,8 @@
     show(onStop) {
       syncTheme();
       document.getElementById('clout-catchup')?.remove(); // an old instance's too (see tooltip.ensure)
-      const el = document.createElement('section');
+      const el = part('section');
       el.id = 'clout-catchup';
-      el.hidden = true;
       el.setAttribute('role', 'status');
       el.setAttribute('aria-label', 'Reply Radar catch-up');
       el.innerHTML = `${MARK}<span class="clout-c-text"></span>
@@ -636,9 +643,8 @@
     ask(msg, buttons, link = null) {
       syncTheme();
       this.hide();
-      const el = document.createElement('section');
+      const el = part('section');
       el.id = 'clout-catchup';
-      el.hidden = true;
       el.className = 'ask';
       el.setAttribute('role', 'dialog');
       el.setAttribute('aria-label', 'Reply Radar');
@@ -692,9 +698,8 @@
     if (old && old.parentElement === bar) return;
     if (old) old.remove(); // X re-rendered the bar without it
     if (!document.documentElement.dataset.cloutTheme) syncTheme();
-    const wrap = document.createElement('div');
+    const wrap = part('div');
     wrap.className = 'clout-copy';
-    wrap.hidden = true;
     wrap.innerHTML = `<button type="button" class="clout-copy-btn" aria-label="Copy this post as an image" title="Copy as image">${ICON_CAMERA}${ICON_CHECK}</button>`;
     bar.appendChild(wrap);
   }
@@ -713,9 +718,8 @@
       syncTheme();
       if (!this.el || !this.el.isConnected) {
         document.getElementById('clout-toast')?.remove(); // an old instance's (see tooltip.ensure)
-        this.el = document.createElement('div');
+        this.el = part('div');
         this.el.id = 'clout-toast';
-        this.el.hidden = true;
         this.el.setAttribute('role', 'status');
         document.body.appendChild(this.el);
       }

@@ -66,7 +66,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   } };
   // An "article" here is { id, handle, ad }: what the real dom.js would read off it.
   c.Clout.dom = { profileFollowers: () => page.followers, accountHandle: () => page.account, pageViewer: () => page.viewer,
-    overlayOpen: () => page.overlay, drawerOpen: () => page.drawer, isPromoted: (a) => !!a.ad, tweetIdentity: (a) => (a.id ? { id: a.id, handle: a.handle } : null),
+    overlayOpen: () => page.overlay, drawerOpen: () => page.drawer, noPosts: (p) => p === '/i/grok', isPromoted: (a) => !!a.ad, tweetIdentity: (a) => (a.id ? { id: a.id, handle: a.handle } : null),
     readMetrics: () => ({}), fromArticle: () => null };
   const noop = () => {};
   c.Clout.ui = { setHandlers(h) { handlers = h; }, installTooltipHandlers: noop, watchTheme: noop, dropTheme: noop,
@@ -830,6 +830,13 @@ for (const namespace of ['chrome', 'browser']) {
     b.nodesAdded();
     b.runTimers();
     assert.equal(b.panel.applied.at(-1).hidden, false);
+    // X's page for Grok or Chat fills the corner wherever the panel is.
+    for (const [pathname, hidden] of [['/i/grok', true], ['/home', false]]) {
+      b.location.pathname = pathname;
+      b.nodesAdded();
+      b.runTimers();
+      assert.equal(b.panel.applied.at(-1).hidden, hidden);
+    }
   });
 
   test('the panel leaves out posts scored below the dimming threshold, and says so when none are left', async () => {

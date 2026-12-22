@@ -916,8 +916,9 @@
   }
 
   let overlay = false; // something of X's is open that the panel would sit on top of
-  // The photo viewer, a dialog, or (unless you moved the panel somewhere else) Grok or Chat in its corner.
-  const panelInTheWay = () => Dom.overlayOpen(document, location.pathname) || (!state.settings.panelPos && Dom.drawerOpen(document));
+  // The photo viewer, a dialog, a page without posts, or (unless you moved the panel somewhere else) Grok or Chat in
+  // its corner.
+  const panelInTheWay = () => Dom.overlayOpen(document, location.pathname) || Dom.noPosts(location.pathname) || (!state.settings.panelPos && Dom.drawerOpen(document));
 
   function updatePanel() {
     if (!state.ready || !state.onPage || timers.orphaned) return;
