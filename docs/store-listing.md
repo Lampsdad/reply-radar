@@ -66,7 +66,7 @@ Images: `assets/store/` has five 1280×800 screenshots, numbered in the order to
 
 **Data usage.** Chrome counts reading and storing data on the user's own computer as handling it, so tick:
 
-- *Personally identifiable information*: the X handle and name of the user's own account.
+- *Personally identifiable information*: the X handle and name of the user's own account, and those of the authors of posts X shows them.
 - *Personal communications*: no (private messages are never read).
 - *Web history*: no.
 - *User activity*: yes, to be on the safe side. No clicks, keystrokes or mouse movements are recorded, but it reads the responses X's page receives (Chrome's own example is "network monitoring") and logs the replies and posts the user makes.

@@ -180,10 +180,10 @@ def level_for(size):
     return "full" if size >= 48 else "mid" if size >= 22 else "small"
 
 
-def icon(size):
-    s = size * SS
+def icon(size, margin=0):
+    s, m = size * SS, margin * SS
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    draw_scope(img, (0, 0, s), level_for(size))
+    draw_scope(img, (m, m, s - 2 * m), level_for(size))
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -225,8 +225,10 @@ def social_preview(path):
 def main() -> None:
     ICONS.mkdir(exist_ok=True)
     ASSETS.mkdir(exist_ok=True)
-    for size in (16, 32, 48, 128):
-        icon(size).save(ICONS / f"icon{size}.png", optimize=True)
+    # The 128 px icon is the stores' one. The Chrome Web Store asks for clear space around the art: 96 px for a
+    # square, for which a 108 px disc is the match in area.
+    for size, margin in ((16, 0), (32, 0), (48, 0), (128, 10)):
+        icon(size, margin).save(ICONS / f"icon{size}.png", optimize=True)
         print("wrote", ICONS / f"icon{size}.png")
     (ASSETS / "logo.svg").write_text(svg_file("full", 512), encoding="utf-8")
     (ASSETS / "mark.svg").write_text(svg_file("small", 32), encoding="utf-8")
