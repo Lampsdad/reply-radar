@@ -14,7 +14,7 @@ This is the detailed write-up of the model behind the score, what it learns from
 remaining views  = projected total post views − views so far
 visibility       = 1 / (1 + replies ahead of you / K) ^ exponent
 est. reply views = remaining × reply share × visibility × reach modifiers × calibration
-score            = log scale of (est. reply views × value modifiers), where 100 ≈ 10× your followers
+score            = log scale of (est. reply views × value modifiers), where 100 ≈ 10× your followers (3,000 to 300,000 views)
 ```
 
 - **Projected views** blend the post's current velocity on a decaying view curve with a prior based on the author's follower count. Fresh posts lean on the prior; after ~15 minutes, real velocity takes over. Old posts have little audience left, so they score low.

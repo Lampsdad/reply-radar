@@ -121,7 +121,7 @@ All of it is exploratory: the comparisons are associations in your own history, 
 remaining views  = projected total post views − views so far
 visibility       = 1 / (1 + replies ahead of you / K) ^ exponent
 est. reply views = remaining × reply share × visibility × reach modifiers × calibration
-score            = log scale of (est. reply views × value modifiers), where 100 ≈ 10× your followers
+score            = log scale of (est. reply views × value modifiers), where 100 ≈ 10× your followers (3,000 to 300,000 views)
 ```
 
 Fresh posts from bigger accounts with few replies score highest; posts whose audience has mostly come and gone, or that are crowded with replies, score low. Every part starts from sensible defaults and switches to values learned from your own data once there's enough of it. The full write-up, including every modifier and the safeguards against overfitting, is in [docs/how-it-works.md](docs/how-it-works.md).
