@@ -199,6 +199,9 @@
     const handle = S.myHandle || '';
     const handleL = handle.toLowerCase();
     const p = profile && profile.handleL === handleL ? profile : {};
+    // Another of your accounts, typed here before X was opened with it: its number is known from last time.
+    const known = (profile && profile.known) || {};
+    const id = p.id || (Object.prototype.hasOwnProperty.call(known, handleL) && known[handleL]);
     // A brand-new account really can have 0 followers: that is a reading too.
     const detected = Number.isFinite(p.followers) && p.followers >= 0 ? p.followers : null;
     const followers = S.myFollowersOverride > 0 ? S.myFollowersOverride : detected ?? 1000;
@@ -206,7 +209,7 @@
     return {
       handle,
       handleL,
-      id: p.id || null, // X's number for the account: it stays the same when the handle changes
+      id: id || null, // X's number for the account: it stays the same when the handle changes
       followers,
       followersSource: S.myFollowersOverride > 0 ? 'manual' : detected != null ? 'detected' : 'default',
       detectedFollowers: detected,

@@ -180,7 +180,8 @@
       return;
     }
     S = await Settings.save(patch);
-    models = Learn.fitAll(data, S);
+    if ('myHandle' in patch) await loadAll(); // the numbers of that account
+    else models = Learn.fitAll(data, S);
     renderAll();
     toast(msg);
   }
@@ -698,7 +699,9 @@
     setTitle();
     const going = show && (Settings.importing(onboarding) || (opening() && !importCut() && !loginNeeded()));
     $('#welcome-import').textContent = going ? 'Open the import again' : 'Import from X';
-    $('#import-cut').hidden = show || !importCut();
+    // Only the account it was reading is missing something.
+    const cutHere = !(onboarding && onboarding.handle) || onboarding.handle.toLowerCase() === S.myHandle.toLowerCase();
+    $('#import-cut').hidden = show || !importCut() || !cutHere;
     let status = '';
     if (going) {
       const n = [U.countOf(Object.keys(data.replyLog).length, 'reply', 'replies'), U.countOf(Object.keys(data.postLog || {}).length, 'post', 'posts')];
@@ -852,6 +855,9 @@
     if (!confirm(`Replace what Reply Radar has stored here with this backup?\n\n${list.join('\n')}${notes.length ? '\n\n' + notes.join('\n') : ''}`)) return;
     const out = {};
     for (const k of keys) out[k] = cleaned[k].value;
+    // Without a profile in the file, its older entries, which name no account, are those of the handle in it.
+    const { myHandle } = Settings.normalize(out.settings);
+    if (myHandle && !out.profile && (profile.handleL || '') !== myHandle.toLowerCase()) out.profile = { handleL: myHandle.toLowerCase(), handle: myHandle };
     if (Settings.onboardingPending(onboarding, logged) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
     await ext.storage.local.set(out);
     await reloadAll();
@@ -865,16 +871,26 @@
     toast('Learned models reset');
   });
 
+  // These two clear what the page shows: the account in Settings, not your others.
+  const theirs = (log) => Learn.ofOthers(log, Settings.effectiveMe(S, profile).id);
+  const othersOf = async (key) => theirs((await ext.storage.local.get(key))[key]);
+  function clearing(key) {
+    const any = Object.keys(theirs(logged[key])).length > 0;
+    return { whose: any ? ` of @${S.myHandle}` : '', kept: any ? ' What your other accounts logged stays.' : '' };
+  }
+
   $('#clear-log').addEventListener('click', async () => {
-    if (!confirm('Delete every logged reply and the calibration learned from them? This cannot be undone.')) return;
-    await ext.storage.local.set({ replyLog: {} });
+    const { whose, kept } = clearing('replyLog');
+    if (!confirm(`Delete every logged reply${whose} and the calibration learned from them?${kept} This cannot be undone.`)) return;
+    await ext.storage.local.set({ replyLog: await othersOf('replyLog') });
     await reloadAll();
     toast('Reply log cleared');
   });
 
   $('#clear-posts').addEventListener('click', async () => {
-    if (!confirm('Delete every logged original and quote post, including legacy post counts? This cannot be undone.')) return;
-    await ext.storage.local.set({ postLog: {}, myPosts: {} });
+    const { whose, kept } = clearing('postLog');
+    if (!confirm(`Delete every logged original and quote post${whose}, including legacy post counts?${kept} This cannot be undone.`)) return;
+    await ext.storage.local.set({ postLog: await othersOf('postLog'), myPosts: {} });
     await reloadAll();
     toast('Post and quote log cleared');
   });

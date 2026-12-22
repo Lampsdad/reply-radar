@@ -244,25 +244,37 @@
     });
   }
 
+  /**
+   * The stored profile if it is about this handle. Else a new one: what the account before it left without a name is
+   * marked as that one's, and its number is kept with its handle (`known`), for when you switch back.
+   */
+  function profileOf(handleL) {
+    const p = state.profile || {};
+    if (!p.handleL || p.handleL === handleL) return p;
+    tagEntries(p.id || `@${p.handleL}`);
+    const known = p.id ? { ...p.known, [p.handleL]: p.id } : p.known;
+    return known ? { known } : {};
+  }
+
   /** Auto-detect your follower count and Premium status; keep a follower history. */
   function noteUser(u, now = Date.now()) {
     const handleL = state.settings.myHandle.toLowerCase();
     if (!handleL || u.handle.toLowerCase() !== handleL) return;
-    const p = state.profile || {};
+    const p = profileOf(handleL);
     const same = p.handleL === handleL;
-    const followers = u.followers ?? (same ? p.followers : null);
-    const followersFrom = u.followers != null ? 'api' : same ? p.followersFrom : undefined;
+    const followers = u.followers ?? p.followers ?? null;
+    const followersFrom = u.followers != null ? 'api' : p.followersFrom;
     const premium = u.hasVerification ? u.verified : same ? p.premium : u.verified;
     if (u.followers != null) {
       logFollowers(u.followers, u.id, now);
       state.notedL = handleL;
     }
     const avatar = u.avatar || p.avatar || null;
-    const id = u.id || (same && p.id) || null;
+    const id = u.id || p.id || null;
     if (same && p.id === id && p.followers === followers && p.followersFrom === followersFrom && p.premium === premium && p.avatar === avatar) return;
     state.profile = {
       handleL, handle: u.handle, id, name: u.name, avatar,
-      followers, followersFrom, premium, updatedAt: Date.now(),
+      followers, followersFrom, premium, updatedAt: Date.now(), ...(p.known && { known: p.known }),
     };
     storageSet({ profile: state.profile });
     if (id !== p.id) { // now it is known which entries are this account's
@@ -288,24 +300,32 @@
     if (v && v.handle.toLowerCase() !== state.notedL) noteUser(v);
   }
 
-  /** Entries logged before Reply Radar told accounts apart belong to the account it was logging. */
-  function tagEntries() {
-    const { id } = me();
-    if (!id) return;
+  /**
+   * Entries logged before Reply Radar told accounts apart belong to the account it was logging, the one the stored
+   * profile is about. `by` is its id, or "@handle" when it is left before its id was known.
+   */
+  function tagEntries(by = (state.profile || {}).id) {
+    if (!by) return;
+    const mark = `@${state.profile.handleL}`;
+    const due = (was) => was !== by && (!was || was === mark);
+    const keys = [];
     for (const key of ['replyLog', 'postLog']) {
-      if (!Object.values(D[key]).some((e) => e && !e.by)) continue;
-      store.mutate(key, (log) => { for (const e of Object.values(log)) if (e && !e.by) e.by = id; });
+      if (!Object.values(D[key]).some((e) => e && due(e.by))) continue;
+      store.mutate(key, (log) => { for (const e of Object.values(log)) if (e && due(e.by)) e.by = by; });
+      keys.push(key);
     }
-    if (D.followerLog.some((p) => Array.isArray(p) && !p[2])) {
-      store.mutate('followerLog', (log) => { for (const p of log) if (Array.isArray(p) && !p[2]) p[2] = id; });
+    if (D.followerLog.some((p) => Array.isArray(p) && due(p[2]))) {
+      store.mutate('followerLog', (log) => { for (const p of log) if (Array.isArray(p) && due(p[2])) p[2] = by; });
+      keys.push('followerLog');
     }
+    if (keys.length) store.flush(keys); // before a tab opened now takes them for the next account's
   }
 
   /** Fallback for when X's data carries no follower count: read it off your profile header. */
   function noteFollowersFromPage() {
     const handleL = state.settings.myHandle.toLowerCase();
     if (!handleL || location.pathname.split('/')[1].toLowerCase() !== handleL) return;
-    const p = state.profile && state.profile.handleL === handleL ? state.profile : { handleL, handle: state.settings.myHandle };
+    const p = { handle: state.settings.myHandle, ...profileOf(handleL), handleL };
     if (p.followers != null && p.followersFrom !== 'page') return; // an exact API count wins
     const n = Dom.profileFollowers(document, handleL);
     if (n == null) return;
@@ -1122,10 +1142,11 @@
   // While the first import runs, setup isn't over: no badges or panel in any tab, though replies are
   // coming in. This is renewed as it goes, so an import whose tab was closed soon stops counting.
   let beatAt = 0;
+  const importState = (at) => ({ done: false, how: 'importing', at, handle: state.settings.myHandle });
   function importBeat() {
     if (!holdUi() || Date.now() - beatAt < IMPORT_BEAT_MS) return;
     beatAt = Date.now();
-    state.onboarding = { done: false, how: 'importing', at: beatAt };
+    state.onboarding = importState(beatAt);
     storageSet({ onboarding: state.onboarding });
     takeIn();
   }
@@ -1135,7 +1156,7 @@
   function importLeft() {
     if (!catchup.active || !holdUi()) return;
     beatAt = 0;
-    state.onboarding = { done: false, how: 'importing', at: 0 };
+    state.onboarding = importState(0);
     storageSet({ onboarding: state.onboarding });
   }
 
@@ -1260,7 +1281,12 @@
     UI.catchup.ask(`You're logged in to X as @${here}, but Reply Radar logs the replies and posts of @${myHandle}. ` +
       `Log @${here} instead? What it has on @${myHandle} is kept.`, [
       { label: `Switch to @${here}`, primary: true, onClick: () => { close(); setAccount(here); } },
-      { label: `Keep @${myHandle}`, onClick: () => { close(); saveSettings({ otherAccounts: [...state.settings.otherAccounts, here] }); schedulePanel(); } },
+      { label: `Keep @${myHandle}`, onClick: () => {
+        close();
+        saveSettings({ otherAccounts: [...state.settings.otherAccounts, here] });
+        schedulePanel();
+        UI.say(`Reply Radar keeps logging @${myHandle} and won't ask about @${here} again. To change that, open its Settings, Your account.`);
+      } },
     ]);
   }
 
