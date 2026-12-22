@@ -662,6 +662,16 @@ for (const namespace of ['chrome', 'browser']) {
     keep.page.articles = [{ id: F.idAt(base - 60000), handle: 'writer' }];
     keep.runTimers();
     assert.equal(keep.panel.updates.at(-1).note, 'logging @DemoUser only');
+
+    // Answered in another tab: the question closes here too, and stays away.
+    const tab = await make();
+    tab.runTimers();
+    const hides = tab.catchup.hidden;
+    tab.changed({ settings: { newValue: { ...tab.db.settings, otherAccounts: ['Second_Acct'] } } });
+    assert.equal(tab.catchup.hidden, hides + 1);
+    tab.catchup.asked = null;
+    tab.runTimers();
+    assert.equal(tab.catchup.asked, null);
   });
 
   test('a new handle on the same account is followed without asking', async () => {

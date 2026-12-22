@@ -1136,7 +1136,7 @@
     if (welcomed || (hashRequest && hashRequest.trusted) || Settings.importing(state.onboarding)) return;
     welcomed = true;
     welcomeOpen = true;
-    UI.catchup.ask('Welcome to Reply Radar. It reads the posts, profiles and notifications X shows you, and logs your replies and posts and ' +
+    UI.catchup.ask('Welcome to Reply Radar. It reads the posts, profiles and notifications X shows you, and logs your replies, your posts, your follower count and ' +
       'what it learns from the posts you scroll past. All of that stays in this browser. Start by importing the last 6 months? ' +
       'That scrolls your Replies and Posts tabs for you and takes a few minutes. Either choice turns Reply Radar on.', [
       { label: 'Import', primary: true, onClick: () => runImport(Settings.IMPORT_DAYS) },
@@ -1220,6 +1220,7 @@
 
   // Logged in with another account than the one being logged: nothing would be recorded, so ask once.
   let accountAsked = false;
+  let accountOpen = false; // that question is on screen
   function checkAccount() {
     const { myHandle, otherAccounts } = state.settings;
     if (accountAsked || !myHandle || catchup.active || catchup.hop || UI.catchup.el) return;
@@ -1231,11 +1232,12 @@
       setAccount(here);
       return;
     }
-    accountAsked = true;
+    accountAsked = accountOpen = true;
+    const close = () => { accountOpen = false; UI.catchup.hide(); };
     UI.catchup.ask(`You're logged in to X as @${here}, but Reply Radar logs the replies and posts of @${myHandle}. ` +
       `Log @${here} instead? What it has on @${myHandle} is kept.`, [
-      { label: `Switch to @${here}`, primary: true, onClick: () => { UI.catchup.hide(); setAccount(here); } },
-      { label: `Keep @${myHandle}`, onClick: () => { UI.catchup.hide(); saveSettings({ otherAccounts: [...state.settings.otherAccounts, here] }); schedulePanel(); } },
+      { label: `Switch to @${here}`, primary: true, onClick: () => { close(); setAccount(here); } },
+      { label: `Keep @${myHandle}`, onClick: () => { close(); saveSettings({ otherAccounts: [...state.settings.otherAccounts, here] }); schedulePanel(); } },
     ]);
   }
 
@@ -1335,6 +1337,10 @@
       if (!S.showBadges) UI.removeAll();
       if (!S.showCopyButton) UI.removeCopyButtons();
       if (!S.showBadges && !S.showCopyButton && !S.showPanel) UI.dropTheme();
+      if (accountOpen) { // answered in another tab or in Settings: ask anew if it still needs an answer
+        accountOpen = accountAsked = false;
+        UI.catchup.hide();
+      }
       if (S.myHandle.toLowerCase() !== handleL) accountChanged();
       else if (modelSignature(S) !== before) scheduleRefit(500);
     }
@@ -1357,6 +1363,7 @@
     }
     if (!held && holdUi()) { // everything was deleted: back to the start
       UI.removeAll();
+      UI.removeCopyButtons();
       welcomed = false;
       repaintAll();
     }

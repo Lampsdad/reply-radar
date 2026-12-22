@@ -157,6 +157,7 @@ test('language and handle settings are cleaned up', () => {
   assert.deepEqual(settings.normalize({ languages: 'en es' }).languages, ['en', 'es']);
   assert.deepEqual(settings.normalize({ languages: ['en-US', 'EN', 'pt_BR', 'english', '!!'] }).languages, ['en', 'pt']);
   assert.equal(settings.normalize({ myHandle: 'https://x.com/home' }).myHandle, '');
+  assert.deepEqual(settings.normalize({ myHandle: 'DemoUser', otherAccounts: ['demouser', 'Second'] }).otherAccounts, ['Second']);
   assert.equal(settings.normalize({ myHandle: 'my handle' }).myHandle, '');
   assert.equal(settings.normalize({ myHandle: 'https://x.com/Some_One/status/1' }).myHandle, 'Some_One');
   assert.equal(settings.normalize({ myHandle: '@someone' }).myHandle, 'someone');

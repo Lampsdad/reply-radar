@@ -138,6 +138,7 @@
     s.languages = normLanguages(s.languages);
     // Only something that can be an X handle; anything else (a typo, a pasted page URL) means "not set".
     s.myHandle = NS.util.normHandle(s.myHandle || '');
+    s.otherAccounts = s.otherAccounts.filter((h) => h.toLowerCase() !== s.myHandle.toLowerCase()); // the one being logged isn't left out
     if (!isHandle(s.myHandle)) s.myHandle = '';
     if (!['auto', 'yes', 'no'].includes(s.premium)) s.premium = 'auto';
     if (!['boost', 'strict'].includes(s.nicheMode)) s.nicheMode = 'boost';

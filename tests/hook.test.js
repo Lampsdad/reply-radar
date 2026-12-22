@@ -43,6 +43,7 @@ test('private messages, chats and other requests are never passed on', async () 
   const p = makePage(() => '{"secret":1}');
   p.ready();
   for (const url of [gql('DmInboxTimeline'), gql('DMMessageSearchSlice'), gql('GetInitialXChatPageQuery'), gql('GetInboxPageRequestQuery'),
+    gql('GetConversationPageQuery'), gql('ConversationListQuery'),
     'https://x.com/i/api/1.1/dm/inbox_initial_state.json', 'https://x.com/i/api/1.1/account/settings.json', 'https://example.com/data.json']) {
     await p.window.fetch(url);
     const x = new p.XMLHttpRequest();
