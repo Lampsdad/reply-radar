@@ -66,7 +66,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   } };
   // An "article" here is { id, handle, ad }: what the real dom.js would read off it.
   c.Clout.dom = { profileFollowers: () => page.followers, accountHandle: () => page.account, pageViewer: () => page.viewer,
-    overlayOpen: () => page.overlay, isPromoted: (a) => !!a.ad, tweetIdentity: (a) => (a.id ? { id: a.id, handle: a.handle } : null),
+    overlayOpen: () => page.overlay, drawerOpen: () => page.drawer, isPromoted: (a) => !!a.ad, tweetIdentity: (a) => (a.id ? { id: a.id, handle: a.handle } : null),
     readMetrics: () => ({}), fromArticle: () => null };
   const noop = () => {};
   c.Clout.ui = { setHandlers(h) { handlers = h; }, installTooltipHandlers: noop, watchTheme: noop, dropTheme: noop,
@@ -794,6 +794,15 @@ for (const namespace of ['chrome', 'browser']) {
     assert.equal(b.panel.applied.at(-1).hidden, true);
     b.page.overlay = false;
     b.event('visibilitychange');
+    assert.equal(b.panel.applied.at(-1).hidden, false);
+    // Grok or Chat open in the corner: only a panel that is still in that corner steps aside.
+    b.page.drawer = true;
+    b.nodesAdded();
+    b.runTimers();
+    assert.equal(b.panel.applied.at(-1).hidden, true);
+    b.changed({ settings: { newValue: { ...b.db.settings, panelPos: { right: 900, bottom: 400 } } } });
+    b.nodesAdded();
+    b.runTimers();
     assert.equal(b.panel.applied.at(-1).hidden, false);
   });
 

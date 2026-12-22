@@ -92,3 +92,10 @@ test('knows when a photo or a dialog of X\'s covers the page', () => {
   assert.equal(Dom.overlayOpen(doc(false), '/writer/status/123'), false);
   assert.equal(Dom.overlayOpen(doc(true), '/home'), true);
 });
+
+test('knows an open Grok or Chat drawer from its round button', () => {
+  const doc = (...heights) => ({ querySelectorAll: () => heights.map((offsetHeight) => ({ offsetHeight })) });
+  assert.equal(Dom.drawerOpen(doc()), false);
+  assert.equal(Dom.drawerOpen(doc(55, 55)), false);
+  assert.equal(Dom.drawerOpen(doc(603, 55)), true);
+});

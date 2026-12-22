@@ -202,6 +202,11 @@
       !!doc.querySelector('#layers [aria-modal="true"], #layers [data-testid="mask"]');
   }
 
-  NS.dom = { tweetIdentity, readMetrics, fromArticle, isPromoted, profileFollowers, accountHandle, pageViewer, overlayOpen };
+  /** Is Grok or Chat open in the bottom right corner? Closed, each is just a round button. */
+  function drawerOpen(doc) {
+    return [...doc.querySelectorAll('[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"]')].some((el) => el.offsetHeight > 120);
+  }
+
+  NS.dom = { tweetIdentity, readMetrics, fromArticle, isPromoted, profileFollowers, accountHandle, pageViewer, overlayOpen, drawerOpen };
   if (typeof module === 'object' && module.exports) module.exports = NS.dom;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

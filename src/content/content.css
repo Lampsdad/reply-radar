@@ -270,7 +270,7 @@ article.clout-flash::after {
 #clout-panel {
   position: fixed;
   right: 24px;
-  bottom: 88px;
+  bottom: 144px; /* clear of X's floating Grok and Chat buttons */
   z-index: 2147482000;
   width: 360px;
   max-width: calc(100vw - 24px);
@@ -306,7 +306,7 @@ article.clout-flash::after {
 .clout-p-btn:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: 2px; }
 #clout-panel.collapsed .clout-p-btn svg { transform: rotate(180deg); }
 .clout-p-list {
-  max-height: min(58vh, 560px);
+  max-height: min(58vh, 560px, max(120px, 100vh - 264px)); /* the last: all of it fits above those buttons in a low window */
   margin: 0;
   padding: 0 6px 6px;
   overflow-y: auto;
