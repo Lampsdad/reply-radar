@@ -66,6 +66,7 @@
 
   /** With badges, the panel and the copy button all switched off, leave nothing of ours on the page. */
   function dropTheme() {
+    toast.remove();
     delete document.documentElement.dataset.cloutTheme;
   }
 
@@ -159,6 +160,7 @@
     for (const b of document.querySelectorAll('.clout-badge')) b.remove();
     for (const a of document.querySelectorAll('article.clout-dim')) a.classList.remove('clout-dim');
     tooltip.drop();
+    if (toast.about === 'badges') toast.remove();
   }
 
   // --------------------------------------------------------------- tooltip --
@@ -696,9 +698,11 @@
 
   const toast = {
     el: null,
+    about: null, // what it is about, when that can be switched off
     timer: 0,
     /** action: { label, onClick }, a button such as Undo. */
-    show(msg, { ms = TOAST_MS, action = null } = {}) {
+    show(msg, { ms = TOAST_MS, action = null, about = null } = {}) {
+      this.about = about;
       syncTheme();
       if (!this.el || !this.el.isConnected) {
         document.getElementById('clout-toast')?.remove(); // an old instance's (see tooltip.ensure)
@@ -725,12 +729,17 @@
       clearTimeout(this.timer);
       if (this.el) this.el.classList.remove('show');
     },
+    remove() {
+      this.hide();
+      if (this.el) this.el.remove();
+      this.el = null;
+    },
   };
 
   /** Once, when the first badges appear: what the two numbers on them are. */
   function explainBadges() {
     toast.show('The number on each post says how worthwhile a reply is, from 0 to 100. Under it: the views your reply can expect. Point at it to see why.', {
-      ms: HINT_MS, action: { label: 'Got it', onClick() {} },
+      ms: HINT_MS, about: 'badges', action: { label: 'Got it', onClick() {} },
     });
   }
 
