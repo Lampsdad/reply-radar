@@ -45,13 +45,31 @@
 
   const featuresOf = (s) => (s.v === 2 && s.x) || {};
 
+  // How far a reply did above or below a prediction given as its ln. Both sides get the same +1, so a
+  // prediction near zero (a reply to a day-old post) doesn't turn 20 views into "a thousand times better".
+  const lift = (views, lnPredicted) => Math.log1p(views) - Math.log1p(Math.exp(lnPredicted));
+
+  /**
+   * The stored data with only one account's replies, posts and follower readings: what another of your
+   * accounts made (id: the X user id in use) is left out. Entries that name no account stay.
+   */
+  function forAccount(data, id) {
+    const mine = (log) => {
+      if (!id || !Object.values(log || {}).some((e) => e && e.by && e.by !== id)) return log;
+      return Object.fromEntries(Object.entries(log).filter(([, e]) => !e || !e.by || e.by === id));
+    };
+    const readings = data.followerLog;
+    const followerLog = id && Array.isArray(readings) ? readings.filter((p) => !p || !p[2] || p[2] === id) : readings;
+    return { ...data, replyLog: mine(data.replyLog), postLog: mine(data.postLog), followerLog };
+  }
+
   function weightRows(log, models, S, now) {
     const rows = [];
     for (const e of Object.values(log || {})) {
       if (!e || !e.snapshot || !isSettled(e)) continue;
       const b = baseLog(e.snapshot, models, S);
       if (b == null || !Number.isFinite(b)) continue;
-      rows.push({ y: Math.log(e.metrics.views + 1) - b, x: featuresOf(e.snapshot), ageDays: (now - e.createdAt) / 864e5 });
+      rows.push({ y: lift(e.metrics.views, b), x: featuresOf(e.snapshot), ageDays: (now - e.createdAt) / 864e5 });
     }
     return rows;
   }
@@ -76,7 +94,7 @@
       const key = e.parentId || e.id;
       if (!groups.has(key)) groups.set(key, groups.size % 5);
       folds.push(groups.get(key));
-      bases.forEach((b, j) => rows[j].push({ y: Math.log1p(e.metrics.views) - b,
+      bases.forEach((b, j) => rows[j].push({ y: lift(e.metrics.views, b),
         x: featuresOf(e.snapshot), ageDays: Math.max(0, (now - e.createdAt) / 864e5) }));
     }
     // Stored diagnostics: usable replies/parents and recency-weighted mean
@@ -176,7 +194,7 @@
       if (!e.snapshot) continue;
       const b = baseLog(e.snapshot, models, S);
       if (b == null) continue;
-      map.set(e.id, Math.log(e.metrics.views + 1) - b - NS.weights.predict(W, featuresOf(e.snapshot)));
+      map.set(e.id, lift(e.metrics.views, b + NS.weights.predict(W, featuresOf(e.snapshot))));
     }
     if (map.size >= 10) return { kind: 'model', map };
     const med = U.median(settled.map((e) => Math.log(e.metrics.views + 1)));
@@ -190,9 +208,12 @@
     const entries = Object.values(log || {})
       .filter((e) => isSettled(e) && e.style)
       .map((e) => ({ ...e, parentAgeMin: parentAgeMin(e) }));
+    const used = entries.filter((e) => residual(e) != null);
     return {
       basis: res.kind,
-      n: entries.filter((e) => residual(e) != null).length,
+      n: used.length,
+      // Predictions made after the fact (replies Reply Radar didn't see you post) partly know the outcome.
+      rebuilt: res.kind === 'model' ? used.filter((e) => e.snapshot && e.snapshot.est).length : 0,
       style: NS.coach.styleReport(entries, residual),
       timing: NS.coach.timingReport(entries, residual),
     };
@@ -328,10 +349,11 @@
       live: live.length,
       rebuilt: withPred.length - live.length,
       accuracyRebuilt: judged !== live && (correlation != null || within2x != null),
+      mostlyRebuilt: withPred.length > 0 && judged !== live, // the score bands rest on rebuilt scores too
       pending: all.length - settled.length,
       replyBacks: all.filter((e) => e.replyBack || e.authorLiked).length,
       medianViews: U.median(views),
-      totalViews: views.reduce((s, v) => s + v, 0),
+      totalViews: all.reduce((s, e) => s + (e.metrics && Number.isFinite(e.metrics.views) ? e.metrics.views : 0), 0),
       byAge: groupBy(parentAgeMin, BUCKETS.age),
       bySize: groupBy((e) => (e.snapshot && e.snapshot.authorFollowers) ?? (e.parent && e.parent.followers) ?? null, BUCKETS.size),
       byCompetition: groupBy((e) => (e.snapshot ? e.snapshot.parentReplies : null), BUCKETS.competition),
@@ -347,12 +369,13 @@
   // A backup file comes from outside: each dataset is checked entry by entry before it is stored,
   // so a damaged or hand-edited file can't break the pages that read it. A field of the wrong type
   // is dropped (the entry keeps the rest); an entry that isn't an object, or has no usable id or
-  // time, is dropped whole. Returns { value, dropped } or null when the dataset is unusable.
+  // time, is dropped whole. Returns { value, kept, dropped }, or null when the dataset is unusable:
+  // the wrong type, or entries of which not one could be read (it must not replace good data with nothing).
 
   const isObj = U.isPlainObject;
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   const ID_RE = /^\d{1,25}$/;
-  const SAFE_KEY = (k) => k !== '__proto__' && k !== 'constructor' && k !== 'prototype';
+  const SAFE_KEY = (k) => k !== '__proto__'; // the one name that isn't an ordinary key when assigned
 
   /** Drop the listed fields whose value is present but not of the wanted kind. */
   function keepTyped(o, spec) {
@@ -368,7 +391,7 @@
     replyLog(e, k) {
       if (!ID_RE.test(k) || !finite(e.createdAt)) return null;
       const out = keepTyped({ ...e, id: k }, {
-        string: ['parentHandle', 'parentId', 'text'], object: ['metrics', 'snapshot', 'parent', 'style'], boolean: [],
+        string: ['parentHandle', 'parentId', 'text', 'by'], object: ['metrics', 'snapshot', 'parent', 'style'], boolean: [],
       });
       if (out.metrics && !numbersOnly(out.metrics)) delete out.metrics;
       if (out.snapshot && ['score', 'predicted', 'views', 'R', 'nEff', 'viewMult'].some((f) => out.snapshot[f] != null && !finite(out.snapshot[f]))) delete out.snapshot;
@@ -377,7 +400,7 @@
     },
     postLog(e, k) {
       if (!ID_RE.test(k) || !finite(e.createdAt)) return null;
-      const out = keepTyped({ ...e, id: k }, { string: ['text', 'kind'], array: ['mediaTypes', 'topics', 'samples', 'repliers', 'engagedIds'], object: ['metrics', 'quoted'] });
+      const out = keepTyped({ ...e, id: k }, { string: ['text', 'kind', 'by'], array: ['mediaTypes', 'topics', 'samples', 'repliers', 'engagedIds'], object: ['metrics', 'quoted'] });
       if (out.metrics && !numbersOnly(out.metrics)) delete out.metrics;
       if (out.topics) out.topics = out.topics.filter((t) => typeof t === 'string');
       if (out.mediaTypes) out.mediaTypes = out.mediaTypes.filter((t) => typeof t === 'string');
@@ -394,26 +417,29 @@
     myPosts: (p) => p,
   };
 
+  const result = (value, kept, dropped) => (dropped && !kept ? null : { value, kept, dropped });
+
   function cleanBackup(key, value) {
     if (key === 'followerLog') {
       if (!Array.isArray(value)) return null;
       const out = value.filter((p) => Array.isArray(p) && finite(p[0]) && finite(p[1]));
-      return { value: out, dropped: value.length - out.length };
+      return result(out, out.length, value.length - out.length);
     }
     if (!isObj(value)) return null;
-    if (key === 'settings') return { value: NS.settings ? NS.settings.normalize(value) : value, dropped: 0 };
-    if (key === 'profile') return { value: keepTyped({ ...value }, { string: ['handleL', 'handle', 'name', 'avatar', 'followersFrom'], number: ['followers', 'updatedAt'], boolean: ['premium'] }), dropped: 0 };
+    if (key === 'settings') return { value: NS.settings ? NS.settings.normalize(value) : value, kept: 1, dropped: 0 };
+    if (key === 'profile') return { value: keepTyped({ ...value }, { string: ['handleL', 'handle', 'id', 'name', 'avatar', 'followersFrom'], number: ['followers', 'updatedAt'], boolean: ['premium'] }), kept: 1, dropped: 0 };
     if (key === 'relevance') {
       const m = NS.relevance ? NS.relevance.empty() : {};
+      let kept = 0;
       let dropped = 0;
       for (const cls of ['pos', 'neg', 'bg']) {
         for (const [t, n] of Object.entries(isObj(value[cls]) ? value[cls] : {})) {
-          if (SAFE_KEY(t) && finite(n) && n >= 0) m[cls][t] = n;
+          if (SAFE_KEY(t) && finite(n) && n >= 0) { m[cls][t] = n; kept++; }
           else dropped++;
         }
       }
       for (const [h, a] of Object.entries(isObj(value.authors) ? value.authors : {})) {
-        if (SAFE_KEY(h) && Array.isArray(a) && a.length === 2 && a.every((n) => finite(n) && n >= 0)) m.authors[h] = a;
+        if (SAFE_KEY(h) && Array.isArray(a) && a.length === 2 && a.every((n) => finite(n) && n >= 0)) { m.authors[h] = a; kept++; }
         else dropped++;
       }
       for (const n of ['nPos', 'nNeg', 'nBg']) m[n] = finite(value[n]) && value[n] >= 0 ? value[n] : 0;
@@ -424,10 +450,11 @@
         for (const [id, f] of Object.entries(value.fb)) {
           if (ID_RE.test(id) && isObj(f) && (f.v === 1 || f.v === -1) && finite(f.t) && Array.isArray(f.tok)) {
             m.fb[id] = { v: f.v, t: f.t, h: typeof f.h === 'string' ? f.h : null, tok: f.tok.filter((t) => typeof t === 'string') };
+            kept++;
           } else dropped++;
         }
       }
-      return { value: m, dropped };
+      return result(m, kept, dropped);
     }
     const clean = ENTRY[key];
     if (!clean) return null;
@@ -438,11 +465,11 @@
       if (c) out[k] = c;
       else dropped++;
     }
-    return { value: out, dropped };
+    return result(out, Object.keys(out).length, dropped);
   }
 
   NS.learn = {
-    fitAll, emptyModels, baseLog, residuals, coaching, cellOf,
+    fitAll, emptyModels, baseLog, residuals, coaching, cellOf, forAccount,
     mergeReply, pruneLog, insights, isSettled, spearman, cleanBackup,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.learn;

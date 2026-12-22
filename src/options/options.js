@@ -14,6 +14,12 @@
 
   const DATA_KEYS = ['replyLog', 'postLog', 'authorStats', 'curveTracks', 'threadObs', 'followerLog', 'myPosts', 'relevance'];
   const IMPORT_KEYS = ['settings', 'profile', ...DATA_KEYS];
+  // What each dataset is called on the page; [one, many] where a count says something.
+  const DATA_NAMES = {
+    settings: 'your settings', profile: 'account details', replyLog: ['reply', 'replies'], postLog: ['post or quote', 'posts and quotes'],
+    authorStats: ['author', 'authors'], curveTracks: ['post view curve', 'post view curves'], threadObs: ['reply of others', 'replies of others'],
+    followerLog: ['follower reading', 'follower readings'], myPosts: 'older post counts', relevance: 'learned interests and ratings',
+  };
 
   let S; // the current settings, normalized; every view reads from it
   let profile;
@@ -29,14 +35,22 @@
     data = {};
     for (const k of DATA_KEYS) data[k] = d[k];
     data.replyLog = data.replyLog || {};
+    // Replies and posts of your other accounts are stored too; everything here is about the one in Settings.
+    data = Learn.forAccount(data, Settings.effectiveMe(S, profile).id);
     models = Learn.fitAll(data, S);
   }
 
   // --------------------------------------------------------------- helpers --
 
   const DASH = '<span class="dash">–</span>';
+  // The start of a text, cut between characters (not inside an emoji) and marked as cut.
+  const excerpt = (text, max) => {
+    const chars = [...(text || '')];
+    return chars.length > max ? chars.slice(0, max).join('').trimEnd() + '…' : chars.join('');
+  };
   const fmtX = (m) => (m == null || !Number.isFinite(m) ? '–' : '×' + (m >= 10 ? m.toFixed(0) : m.toFixed(2)));
   // Colour marks a ratio only when it is clearly better or worse; near ×1 stays in ink.
+  const MIN_FIT = 15; // settled replies before the modifiers are fitted (Weights.fit's default)
   const GOOD_RATIO = 1.25;
   const BAD_RATIO = 0.8;
   const fmtRatio = (r) => (r == null ? DASH : `<span class="${r >= GOOD_RATIO ? 'good' : r <= BAD_RATIO ? 'bad' : ''}">${fmtX(r)}</span>`);
@@ -63,6 +77,7 @@
   // ---------------------------------------------------------- view routing --
   // Each area is its own view with its own h1. Old section anchors still land in the right view.
 
+  let view = 'replies';
   const VIEWS = { replies: 'Replies', coaching: 'Coaching', posts: 'Posts and quotes', targets: 'Reply targets', learning: 'Learning', settings: 'Settings' };
   const ALIAS = { insights: 'replies', account: 'settings', niche: 'settings', display: 'settings', model: 'settings', data: 'settings', danger: 'settings' };
 
@@ -73,7 +88,7 @@
     } catch (_) {
       id = 'replies'; // a malformed fragment such as #%
     }
-    const view = VIEWS[id] ? id : ALIAS[id] || 'replies';
+    view = VIEWS[id] ? id : ALIAS[id] || 'replies';
     for (const v of document.querySelectorAll('main > .view')) v.hidden = v.id !== view;
     // The open view leads the source order too, so its h1 is the document's first heading.
     const main = document.querySelector('main');
@@ -82,10 +97,14 @@
       if (a.dataset.nav === view) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
-    document.title = `${VIEWS[view]} · Reply Radar`;
+    setTitle();
     const anchor = id !== view && document.getElementById(id);
     if (anchor) anchor.scrollIntoView();
     else scrollTo(0, 0);
+  }
+  // The welcome screen covers whichever view is open.
+  function setTitle() {
+    document.title = `${$('#welcome').hidden ? VIEWS[view] : 'Welcome'} · Reply Radar`;
   }
   addEventListener('hashchange', route);
   route();
@@ -103,7 +122,8 @@
   function fillForm() {
     for (const el of document.querySelectorAll('[data-key]')) {
       const v = S[el.dataset.key];
-      if (document.activeElement !== el) {
+      // Neither the field being typed in nor one whose text couldn't be saved (see the change handler).
+      if (document.activeElement !== el && !el.hasAttribute('aria-invalid')) {
         switch (el.dataset.type) {
           case 'bool': el.checked = !!v; break;
           case 'list': el.value = (v || []).join(', '); break;
@@ -126,6 +146,13 @@
     $('#import-x').href = Settings.importUrl();
     $('#welcome-import').href = Settings.importUrl();
     $('#welcome-topic').checked = S.topicFocus !== 'off';
+    $('#welcome-langs').hidden = !S.languages.length;
+    $('#welcome-langs').textContent = `Posts that aren't in ${S.languages.map(langName).join(' or ')} score lower, going by your browser's language. ` +
+      'You can change that under Settings too.';
+  }
+
+  function langName(code) {
+    try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch (_) { return code; }
   }
 
   function readField(el) {
@@ -144,7 +171,7 @@
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 1600);
+    toastTimer = setTimeout(() => el.classList.remove('show'), Math.max(1600, msg.length * 60)); // time to read it
   }
 
   async function saveSettings(patch, msg = 'Saved') {
@@ -157,15 +184,35 @@
   for (const el of document.querySelectorAll('[data-key]')) {
     if (el.type === 'range') el.addEventListener('input', () => showValue(el));
     el.addEventListener('change', () => {
+      const { key } = el.dataset;
+      const [lo, hi] = Settings.NUM_RANGES[key] || [];
+      const range = `${lo?.toLocaleString()} to ${hi?.toLocaleString()}`;
       // Text a number field can't parse ("24h") reads as ''; keep the stored value instead.
       if (el.validity.badInput) {
-        el.value = S[el.dataset.key];
+        el.value = S[key];
+        toast(`Not saved: type a number from ${range}`);
         return;
       }
       const value = readField(el);
-      // A handle is only kept if it can be one; say so rather than silently clearing it.
-      const badHandle = el.dataset.key === 'myHandle' && String(value).trim() && !Settings.normalize({ myHandle: value }).myHandle;
-      saveSettings({ [el.dataset.key]: value }, badHandle ? "That isn't an X handle: use the name after x.com/" : 'Saved');
+      const next = Settings.normalize({ ...S, [key]: value })[key];
+      // What can't be used is not saved. The typed text stays, to be corrected, and so does the old setting.
+      const refuse = (msg) => { el.setAttribute('aria-invalid', 'true'); toast(msg); };
+      if (key === 'myHandle' && String(value).trim() && !next) {
+        refuse("Not saved: that isn't an X handle. Use the name after x.com/");
+        return;
+      }
+      const bad = Array.isArray(value) ? Settings.badEntries(key, value) : [];
+      const kind = key === 'languages' ? 'a language Reply Radar knows' : 'an X handle';
+      const list = bad.map((b) => `“${b}”`).join(', ');
+      if (bad.length && !next.length) {
+        refuse(`Not saved: ${list} isn't ${kind}`);
+        return;
+      }
+      el.removeAttribute('aria-invalid');
+      let msg = 'Saved';
+      if (bad.length) msg = `Saved without ${list}: not ${kind}`;
+      else if (typeof value === 'number' && value !== next) msg = `Saved as ${next.toLocaleString()}: ${value < lo || value > hi ? `use ${range}` : 'use a whole number'}`;
+      saveSettings({ [key]: value }, msg);
     });
   }
 
@@ -195,15 +242,16 @@
   /** The finding under the title: how the best score band compares with the worst. */
   function repliesFinding(ins) {
     if (!ins.total) return 'No replies logged yet. Use <b>Import from X</b> (top right) to read the ones you have already made, including from the X app.';
-    if (!ins.settled) return `${ins.total} ${ins.total === 1 ? 'reply' : 'replies'} logged. Each one settles once it is 12h old.`;
+    if (!ins.settled) return `${U.countOf(ins.total, 'reply', 'replies')} logged. Each one settles once it is 12h old.`;
     const bands = ins.byScore.filter((b) => b.n >= 2 && b.median != null);
     if (bands.length >= 2) {
       const lo = bands[0];
       const hi = bands[bands.length - 1];
       return `Replies to posts scored <b>${esc(hi.label)}</b> got a median <b>${U.fmtNum(hi.median)}</b> views, against ` +
-        `${U.fmtNum(lo.median)} for posts scored ${esc(lo.label)}.`;
+        `${U.fmtNum(lo.median)} for posts scored ${esc(lo.label)}.` +
+        (ins.mostlyRebuilt ? ' <span class="faint">Estimated: these scores were rebuilt after the fact, so they partly know how each post did.</span>' : '');
     }
-    return `${ins.settled} settled replies, with a median of ${U.fmtNum(ins.medianViews)} views each.`;
+    return `${U.countOf(ins.settled, 'settled reply', 'settled replies')}, with a median of ${U.countOf(ins.medianViews, 'view', 'views')} each.`;
   }
 
   function renderInsights() {
@@ -226,6 +274,7 @@
       [String(ins.replyBacks), 'Authors answered', 'Replied to you or liked your reply'],
     ]);
 
+    $('#by-score-est').hidden = !(ins.scored && ins.mostlyRebuilt);
     $('#by-score').innerHTML = !ins.settled
       ? '<p class="empty">No settled replies yet. Keep replying as usual; each reply counts here once it is 12h old.</p>'
       : !ins.scored
@@ -239,8 +288,8 @@
       fitted: 'Fitted the overall scale and every reach modifier on your replies.',
     }[W.method] || '';
     const rebuiltText = ins.rebuilt ? ` ${ins.rebuilt} of ${ins.scored} scores were rebuilt after the fact (replies Reply Radar didn't see you post, e.g. from the X app); they are marked ~.` : '';
-    $('#learned').innerHTML = `Calibration ${fmtX(Math.exp(W.intercept || 0))} (actual ÷ predicted) · typical miss ${fmtX(Math.exp(W.sigma || 1))} · ` +
-      `${W.n || 0} replies used. ${esc(methodText)}${esc(rebuiltText)} <a href="#learning">Learning</a> has the details.`;
+    $('#learned').innerHTML = `Your replies get ${fmtX(Math.exp(W.intercept || 0))} what the defaults expect (${U.countOf(W.n || 0, 'reply', 'replies')} used); a single one often lands ` +
+      `${fmtX(Math.exp(W.sigma || 1))} above or below its estimate. ${esc(methodText)}${esc(rebuiltText)} <a href="#learning">Learning</a> has the details.`;
 
     // The reply count on the post is part of the reply-time score, so without one there is nothing to bucket.
     $('#buckets').innerHTML = ins.settled
@@ -248,9 +297,10 @@
           ['By post age when you replied', 'Post age', ins.byAge],
           ['By author size', 'Followers', ins.bySize],
           ['By replies already on the post', 'Replies ahead', ins.byCompetition,
-            '<p class="empty">Needs replies with a reply-time score, which records the post’s reply count. <b>Import from X</b> rebuilds them.</p>'],
-        ].map(([title, head, rows, empty]) => `<article class="panel span-4"><h2>${esc(title)}</h2>${
-          empty && !rows.some((r) => r.n) ? empty : barTable(head, rows, false)}</article>`).join('')
+            '<p class="empty">Needs replies with a reply-time score, which records the post’s reply count. <b>Import from X</b> rebuilds them.</p>',
+            'Busy posts are usually big posts, so more views here doesn’t mean a crowded post is the better pick.'],
+        ].map(([title, head, rows, empty, note]) => `<article class="panel span-4"><h2>${esc(title)}</h2>${
+          empty && !rows.some((r) => r.n) ? empty : barTable(head, rows, false) + (note ? `<p class="note">${note}</p>` : '')}</article>`).join('')
       : '';
 
     const authors = ins.topAuthors.slice(0, 6);
@@ -280,7 +330,7 @@
               <td class="num">${s && Number.isFinite(s.score) ? `${est}<span class="score t-${Scoring.tierOf(s.score).id}">${esc(s.score)}</span>` : DASH}</td>
               <td class="num">${s ? est + U.fmtNum(s.predicted) : DASH}</td>
               <td class="num">${views == null ? DASH : U.fmtNum(views)}${views != null && !settled ? '<span class="sub">so far</span>' : ''}</td>
-              <td class="text-cell"><a href="https://x.com/${meHandle}/status/${esc(e.id)}" target="_blank" rel="noopener">${esc((e.text || '').slice(0, 120)) || 'Open reply'}</a></td>
+              <td class="text-cell"><a href="https://x.com/${meHandle}/status/${esc(e.id)}" target="_blank" rel="noopener">${esc(excerpt(e.text, 120)) || 'Open reply'}</a></td>
             </tr>`;
           }))
         }</tbody></table>${showAll('recent', ins.recent.length, 'recent replies')}`
@@ -310,7 +360,8 @@
     $('#posts-finding').innerHTML = post.n || quote.n
       ? `Median <b>${num(post.medianViews)}</b> views for original posts and <b>${num(quote.medianViews)}</b> for quotes. ${sameAge}`
       : `${sameAge} Views are counts, not unique people.`;
-    const measured = (k) => k.estimated ? `Measured at 24–72h old; ${k.estimated} estimated (~)` : 'Measured at 24–72h old';
+    const measured = (k) => (!k.estimated ? 'Measured at 24–72h old'
+      : k.estimated === k.n ? 'At 24–72h old, all estimated from later readings' : `Measured at 24–72h old; ${k.estimated} estimated (~)`);
     $('#post-kpis').innerHTML = kpis([
       [String(s.total), 'Posts and quotes logged', s.pending ? `${s.pending} under a day old, not compared yet` : 'Any age'],
       [String(post.n), 'Comparable originals', measured(post)],
@@ -319,7 +370,7 @@
     ]);
     $('#reach-summary').innerHTML = p.notes.map((n) => `<p>${esc(n)}</p>`).join('');
     // What was left out of the comparison and why, one short sentence per reason.
-    const posts = (n) => `${n} ${n === 1 ? 'post' : 'posts'}`;
+    const posts = (n) => U.countOf(n, 'post', 'posts');
     const older = s.total - s.recent;
     $('#reach-basis').textContent = [
       s.pending && `${posts(s.pending)} under a day old will be compared once ${s.pending === 1 ? 'it reaches' : 'they reach'} 24 hours.`,
@@ -339,7 +390,7 @@
       const rates = k.rates.map((r) => `<tr><td>${esc(r.key)}</td><td class="num">${r.perK == null ? DASH : r.perK.toFixed(1)}</td><td class="num">${r.n}</td></tr>`).join('');
       return `<article class="panel span-6 post-format">
         <div class="panel-head"><h2>${kind === 'quote' ? 'Quote posts' : 'Original posts'}</h2><span class="pill status${model.method === 'fitted' ? ' pos' : ''}">${esc(method)}</span></div>
-        <p class="lead-figure"><b>${num(k.medianViews)}</b> median views across ${k.n} comparable posts</p>
+        <p class="lead-figure"><b>${num(k.medianViews)}</b> median views across ${U.countOf(k.n, 'comparable post', 'comparable posts')}</p>
         <h3>Style patterns</h3>${comparisonTable(k.comparisons)}
         <details><summary>Early engagement and later reach</summary>${comparisonTable(k.signals)}<p class="note">First available reading at 30–120 minutes, compared with the later 24–72h reading. Groups split above vs. at/below the median early rate, with at least 5 on each side. Early timing, audience and topic still differ.</p></details>
         <details><summary>Topics in your text</summary>${comparisonTable(k.topics)}<p class="note">Exploratory word matches; related topics and styles overlap.</p></details>
@@ -351,7 +402,7 @@
     $('#recent-posts').innerHTML = p.recent.length ? `<table><thead><tr><th>Post</th><th>Format</th><th class="num">Latest views</th><th class="num">Age when read</th><th class="num">Views at 24–72h</th></tr></thead><tbody>${capRows('recent-posts', p.recent.map((e) => {
       const m = e.metrics || {};
       const obs = Reach.observation(e, Date.now(), { curveF: (age, f) => Curves.F(models.curve, age, f, S.lifespanMin), followers: e.followersAtPost || null });
-      return `<tr><td class="text-cell"><a href="https://x.com/i/status/${encodeURIComponent(e.id)}" target="_blank" rel="noopener">${esc((e.text || '').slice(0, 100)) || 'Open post'}</a></td>
+      return `<tr><td class="text-cell"><a href="https://x.com/i/status/${encodeURIComponent(e.id)}" target="_blank" rel="noopener">${esc(excerpt(e.text, 100)) || 'Open post'}</a></td>
         <td>${e.kind === 'quote' ? 'Quote' : e.kind === 'post' ? 'Original' : 'Legacy or unknown'}</td><td class="num">${num(m.views)}</td>
         <td class="num">${Number.isFinite(m.observedAt) ? U.fmtAge((m.observedAt - e.createdAt) / 60000) : DASH}</td><td class="num">${obs ? `${obs.est ? '<span title="Estimated: first read after 72 hours, wound back to 48 hours along the view curve">~</span>' : ''}${U.fmtNum(obs.views)}` : DASH}</td></tr>`;
     }))}</tbody></table>${showAll('recent-posts', p.recent.length, 'posts')}` : '<p class="empty">Use <b>Import from X</b> (top right) to read your original and quote posts.</p>';
@@ -421,10 +472,11 @@
         ['Curve shape (T, k)', `${Math.round(T)} min, ${k.toFixed(2)}`],
         ...reach,
       ], 'Learned from posts you see at two different ages. Needs 30 or more before and after pairs.' +
-        (reachCapped ? ` ≥ marks the ${Curves.REACH_RATE_MAX.toFixed(2)} ceiling: the learned rate is higher. Your feed favours posts that are spreading, and posts last seen young are projected far ahead, so these rates can run high.` : '')),
+        (reach.length ? ' Views per follower come from posts first seen within 30 minutes and again after an hour.' : '') +
+        (reachCapped ? ' ≥ marks the ceiling, twice the default: your feed favours posts that are spreading, so a higher rate says more about the feed than about the authors.' : '')),
       card('How visible replies are', fieldOn, fieldOn ? 'Learned' : 'Defaults', [
         ['Replies observed', U.fmtNum(Object.keys(data.threadObs || {}).length)],
-        ['Used in the fit', U.fmtNum(fs.n || 0)],
+        ['Used in the fit, yours left out', U.fmtNum(fs.n || 0)],
         ['Top-reply share of viewers', (fp.share * 100).toFixed(1) + '%'],
         ['Competition exponent', fp.exponent.toFixed(2)],
         ['Premium counts replies ahead as', fmtX(fp.premiumFactor)],
@@ -432,11 +484,10 @@
       card('Your reply model', weightsOn, wLabel, [
         ['Settled replies used', W.n || 0],
         ['Of them rebuilt after the fact', rebuiltUsed],
-        ['Calibration', fmtX(Math.exp(W.intercept || 0))],
-        ['Typical miss', fmtX(Math.exp(W.sigma || 1))],
-        ['Average error, defaults', cv.default == null ? '–' : fmtX(Math.exp(cv.default))],
-        ['Average error, in use', cvChosen == null ? '–' : fmtX(Math.exp(cvChosen))],
-      ], 'Learns from settled replies with a reply-time score: live when Reply Radar saw you post the reply, rebuilt from the post it answers when it didn’t (replies from the X app; Import from X). ' +
+        ['Your replies against the defaults', fmtX(Math.exp(W.intercept || 0))],
+        ['Usually off by, with the defaults', cv.default == null ? '–' : fmtX(Math.exp(cv.default))],
+        ['Usually off by, as used now', cvChosen == null ? '–' : fmtX(Math.exp(cvChosen))],
+      ], 'Off by ×4 means a reply got four times more or fewer views than predicted: single replies vary a lot, groups of them much less. Learns from settled replies with a reply-time score: live when Reply Radar saw you post the reply, rebuilt from the post it answers when it didn’t (replies from the X app; Import from X). ' +
         'Switches to learned values only when they predict held-out replies better than the defaults. Recent replies count more.'),
       card('Your interests', relOn, !S.useRelevance ? 'Off' : relOn ? 'Active' : 'Warming up', [
         ['Posts you replied to or rated up', U.fmtNum(rs.nPos)],
@@ -456,7 +507,9 @@
         return `<tr><td>${esc(f.label)}</td><td class="num muted">${fmtX(Math.exp(f.prior))}</td>
           <td class="num">${changed ? fmtX(Math.exp(w)) : '<span class="faint">Same</span>'}</td></tr>`;
       }).join('')
-    }</tbody></table>${learnedW ? '' : `<p class="note">Each modifier is re-estimated from your own results once 15 or more settled replies carry a reply-time score (${W.n || 0} so far).</p>`}`;
+    }</tbody></table>${learnedW ? '' : `<p class="note">${(W.n || 0) < MIN_FIT
+      ? `Each modifier is re-estimated from your own results once ${MIN_FIT} or more settled replies carry a reply-time score (${W.n || 0} so far).`
+      : `Values learned from your ${W.n} replies didn't predict other replies of yours better than the defaults, so the defaults stay in use. This is checked again as you reply more.`}</p>`}`;
 
     const suggestions = Relevance.suggestKeywords(data.relevance || Relevance.empty(), S.nicheKeywords);
     $('#suggest').innerHTML = suggestions.length
@@ -482,33 +535,40 @@
           <p class="note">On-niche views convert ${fmtX(boost)} better.</p>` : ''}
         <p class="note">Estimated from ${F.intervals} stretches of your follower history. It's noisy, so read it as a direction rather than an exact rate.</p>`;
     } else {
-      $('#followers').innerHTML = `<p class="empty">Collecting data: ${F.intervals || 0} of 8 follower readings (2h or more apart) and ${U.fmtNum(F.replyViews || 0)} of 2,000 reply views so far.
-        Readings are taken whenever your profile loads on X.</p>`;
+      $('#followers').innerHTML = `<p class="empty">Needs 8 stretches between two readings of your follower count, with 2,000 reply views gained during them; ${F.intervals || 0} and ${U.fmtNum(F.replyViews || 0)} so far.
+        Reply Radar takes a reading, at most one every 2 hours, when you open X. Views from before the first one can't count.</p>`;
     }
   }
 
   // -------------------------------------------------------------- coaching --
 
-  function ratioTable(groups, head = '') {
-    return `<table><thead><tr><th>${esc(head)}</th><th class="num">Replies</th><th class="num">vs. average</th></tr></thead><tbody>${
-      groups.map((g) => `<tr><td>${esc(g.label)}</td><td class="num">${g.n}</td><td class="num">${fmtRatio(g.ratio)}</td></tr>`).join('')
+  function ratioTable(groups, head = '', versus = 'vs. expected') {
+    return `<table><thead><tr><th>${esc(head)}</th><th class="num">Replies</th><th class="num">Median views</th><th class="num">${versus}</th></tr></thead><tbody>${
+      groups.map((g) => `<tr><td>${esc(g.label)}</td><td class="num">${g.n}</td><td class="num">${num(g.medianViews)}</td><td class="num">${fmtRatio(g.ratio)}</td></tr>`).join('')
     }</tbody></table>`;
   }
 
   function renderCoaching() {
     const c = Learn.coaching(data.replyLog, models, S);
+    const byModel = c.basis === 'model';
+    const rebuilt = !c.rebuilt ? '' : c.rebuilt === c.n
+      ? ' All of these predictions were made after the fact, for replies Reply Radar didn’t see you post, so take the ratios as a first hint.'
+      : ` ${c.rebuilt} of these predictions were made after the fact, for replies Reply Radar didn’t see you post.`;
     $('#coach-basis').textContent = c.n
-      ? `Based on ${c.n} settled replies, each compared with ${c.basis === 'model'
+      ? `Based on ${U.countOf(c.n, 'settled reply', 'settled replies')}, each compared with ${byModel
         ? 'what the model expected for that post, so post quality is factored out.'
-        : 'your typical reply. Once 10 or more replies carry a prediction, post quality gets factored out too.'} Ratios need 3 or more replies per group.`
+        : 'your typical reply. Once 10 or more replies carry a prediction, post quality gets factored out too.'} ` +
+        `×1.30 means 30% more views than ${byModel ? 'expected' : 'usual'}. A ratio needs 5 replies, and small groups are pulled toward ×1.${rebuilt}`
       : 'Coaching appears once you have replies that are 12h or older. Visit your Replies tab now and then so their views get read.';
+    const versus = byModel ? 'vs. expected' : 'vs. typical';
     const dims = c.n ? c.style.filter((d) => d.groups.length) : [];
     $('#coach-style').innerHTML = dims.length
-      ? dims.map((d) => `<div class="dim"><h3>${esc(d.label)}</h3>${ratioTable(d.groups)}</div>`).join('')
+      ? dims.map((d) => `<div class="dim"><h3>${esc(d.label)}</h3>${ratioTable(d.groups, '', d.raw ? 'vs. typical' : versus)}${
+          d.raw ? '<p class="note">Compares median views only: the model already expects more from an early reply.</p>' : ''}</div>`).join('')
       : '<p class="empty">Needs settled replies.</p>';
     $('#coach-time').innerHTML = c.n
-      ? `<div class="pair"><div><h3>Your replies by time of day</h3>${ratioTable(c.timing.byHour.filter((g) => g.n), 'Local time')}</div>` +
-        `<div><h3>By day of the week</h3>${ratioTable(c.timing.byDay.filter((g) => g.n), 'Day')}</div></div>`
+      ? `<div class="pair"><div><h3>Your replies by time of day</h3>${ratioTable(c.timing.byHour.filter((g) => g.n), 'Local time', versus)}</div>` +
+        `<div><h3>By day of the week</h3>${ratioTable(c.timing.byDay.filter((g) => g.n), 'Day', versus)}</div></div>`
       : '<p class="empty">Needs settled replies.</p>';
 
     // Favorites plus the authors you reply to most.
@@ -554,20 +614,20 @@
     ].filter(Boolean);
     const whoText = who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1];
     const noTopic = hasTopic ? '' : ' Add <a href="#niche">niche keywords</a> so authors who post about your topic show up too.';
-    $('#targets-sub').innerHTML = `${list.length ? `<b>${list.length} accounts</b> found as you browse: ` : 'Accounts found as you browse: '}` +
+    $('#targets-sub').innerHTML = `${list.length ? `<b>${U.countOf(list.length, 'account', 'accounts')}</b> found as you browse: ` : 'Accounts found as you browse: '}` +
       `${esc(whoText)}. Ranked toward accounts that answer their repliers and whose audience suits your size.${noTopic}`;
     if (!list.length) {
       $('#target-timelines').innerHTML = '';
       $('#target-list').innerHTML = `<p class="empty">Browse X for a while (home feed, lists, searches). ${hasTopic
-        ? 'Authors who post on your topic show up here as their posts load.'
-        : 'Add <a href="#niche">niche keywords</a> in Settings, and authors who post about them show up here as their posts load.'} Favorites always appear.</p>`;
+        ? 'An author shows up here once you have seen 3 of their posts with at least half on your topic, or once they answer one of your replies.'
+        : 'Add <a href="#niche">niche keywords</a> in Settings: an author shows up here once you have seen 3 of their posts with at least half about them, or once they answer one of your replies.'} Favorites always appear.</p>`;
       return;
     }
     const searches = Coach.timelineSearches(targetHandles);
     $('#target-timelines').innerHTML = `<article class="panel">
       <h2>Custom timelines</h2>
       <div class="timelines">${searches.map((s, i) =>
-        `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Timeline ${i + 1} <span class="faint">${s.handles.length} accounts</span></a>`).join('')}
+        `<a class="btn" href="${esc(s.url)}" target="_blank" rel="noopener">Timeline ${i + 1} <span class="faint">${U.countOf(s.handles.length, 'account', 'accounts')}</span></a>`).join('')}
         <button type="button" class="btn" id="copy-targets">Copy handles</button></div>
       <p class="note">Each timeline opens an X search of only these accounts' own posts, newest first. Bookmark it or keep it open; Reply Radar scores it like any other feed.
         Prefer a native X List? Create one at x.com/i/lists, add these accounts from their profiles (⋯, then Add/remove from Lists) and pin it to your Home tabs.</p>
@@ -602,11 +662,17 @@
   // First run: the welcome screen until the import is made or skipped. Opening the import
   // keeps it up with a note, until the X tab reports in (an onboarding or data change).
   let importOpened = false;
+  const welcomeText = $('#welcome-text').textContent;
   function renderWelcome() {
     const show = Settings.onboardingPending(onboarding, data);
     $('#welcome').hidden = !show;
-    if (show && importOpened) {
-      $('#welcome-text').textContent = 'Importing in the X tab. Keep it in front until its box says Done; this page fills in as your replies and posts arrive.';
+    setTitle();
+    const going = show && (importOpened || Settings.importing(onboarding));
+    $('#welcome-import').textContent = going ? 'Open the import again' : 'Import from X';
+    $('#welcome-text').textContent = welcomeText;
+    if (going) {
+      const n = [U.countOf(Object.keys(data.replyLog).length, 'reply', 'replies'), U.countOf(Object.keys(data.postLog || {}).length, 'post', 'posts')];
+      $('#welcome-text').textContent = `Importing in the X tab: ${n.join(' and ')} so far. Keep that tab in front until its box says Done; this page opens up by itself then.`;
     }
   }
   $('#welcome-import').addEventListener('click', () => { importOpened = true; renderWelcome(); });
@@ -681,24 +747,40 @@
 
   $('#export').addEventListener('click', async () => {
     const all = await ext.storage.local.get(null);
+    for (const k of ['__rrWriter', Settings.LINK_KEY, 'onboarding']) delete all[k]; // bookkeeping of this browser
     const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), app: 'reply-radar', ...all })], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `reply-radar-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const now = new Date();
+    const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    a.download = `reply-radar-backup-${day}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
 
-  $('#import').addEventListener('click', () => $('#import-file').click());
+  /** "115 replies", "your settings": a dataset of a backup in the confirm box. */
+  const describe = (k, n) => (Array.isArray(DATA_NAMES[k]) ? `${n.toLocaleString()} ${DATA_NAMES[k][n === 1 ? 0 : 1]}` : DATA_NAMES[k]);
+  const nameOf = (k) => (Array.isArray(DATA_NAMES[k]) ? DATA_NAMES[k][1] : DATA_NAMES[k]);
+
+  for (const id of ['import', 'welcome-restore']) $('#' + id).addEventListener('click', () => $('#import-file').click());
   $('#import-file').addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file) return;
+    try {
+      await restore(await file.text());
+    } catch (err) {
+      console.warn('[Reply Radar] could not read the backup', err);
+      alert('That file could not be read as a Reply Radar backup. Nothing was changed.');
+    }
+  });
+
+  async function restore(text) {
     let parsed;
     try {
-      parsed = JSON.parse(await file.text());
+      parsed = JSON.parse(text);
     } catch (_) {
-      alert('That file is not valid JSON.');
+      alert('That file is not a Reply Radar backup: it is not valid JSON. Nothing was changed.');
       return;
     }
     const found = IMPORT_KEYS.filter((k) => parsed && parsed[k] != null);
@@ -712,21 +794,25 @@
     const skipped = found.filter((k) => !keys.includes(k));
     const dropped = keys.reduce((n, k) => n + cleaned[k].dropped, 0);
     if (!keys.length) {
-      alert(skipped.length ? `None of the data in that file is in the expected format (${skipped.join(', ')}).` : 'No Reply Radar data found in that file.');
+      alert(skipped.length ? `Nothing in that file can be used: ${skipped.map(nameOf).join(', ')} not in the expected format.` : 'No Reply Radar data found in that file.');
       return;
     }
     const notes = [
-      skipped.length ? `Skipping ${skipped.join(', ')}: not in the expected format.` : '',
-      dropped ? `${dropped} damaged ${dropped === 1 ? 'entry is' : 'entries are'} left out.` : '',
-      parsed.app !== 'reply-radar' ? 'This file was not exported by Reply Radar.' : '',
-    ].filter(Boolean).join(' ');
-    if (!confirm(`Replace your current ${keys.join(', ')} with the data in this file?${notes ? '\n\n' + notes : ''}`)) return;
+      parsed.app !== 'reply-radar' ? 'Careful: this file was not exported by Reply Radar.' : '',
+      skipped.length ? `Left as they are here: ${skipped.map(nameOf).join(', ')}, which can't be read from the file.` : '',
+      dropped ? `${U.countOf(dropped, 'damaged entry is', 'damaged entries are')} left out.` : '',
+    ].filter(Boolean);
+    const list = keys.filter((k) => cleaned[k].kept || k === 'settings').map((k) => '• ' + describe(k, cleaned[k].kept));
+    const empty = keys.filter((k) => !cleaned[k].kept && k !== 'myPosts').map(nameOf);
+    if (empty.length) notes.push(`The file has none of these, so they end up empty: ${empty.join(', ')}.`);
+    if (!confirm(`Replace what Reply Radar has stored here with this backup?\n\n${list.join('\n')}${notes.length ? '\n\n' + notes.join('\n') : ''}`)) return;
     const out = {};
     for (const k of keys) out[k] = cleaned[k].value;
+    if (Settings.onboardingPending(onboarding, data)) out.onboarding = { done: true, how: 'restored', at: Date.now() };
     await ext.storage.local.set(out);
     await reloadAll();
-    toast('Backup imported');
-  });
+    toast('Backup restored');
+  }
 
   $('#reset-learning').addEventListener('click', async () => {
     if (!confirm('Forget the learned view curves, reply visibility, interests, ratings and author stats? Your reply log and settings are kept.')) return;
@@ -754,6 +840,12 @@
     await ext.storage.local.set({ settings: Settings.normalize({ myHandle: S.myHandle }) });
     await reloadAll();
     toast('Settings reset');
+  });
+
+  $('#delete-all').addEventListener('click', async () => {
+    if (!confirm('Delete everything Reply Radar has stored in this browser: replies, posts, follower history, what it learned, your handle and all settings? This cannot be undone.')) return;
+    await ext.storage.local.clear();
+    location.href = location.pathname; // as after a fresh install
   });
 
   // ---------------------------------------------- live refresh and startup --

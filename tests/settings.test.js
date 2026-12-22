@@ -71,3 +71,45 @@ test('handle lists split on spaces and accept URLs; keyword lists keep their spa
   assert.deepEqual(normalize({ mutedKeywords: 'follow for follow, like and retweet' }).mutedKeywords, ['follow for follow', 'like and retweet']);
   assert.deepEqual(normalize({ nicheKeywords: ['large language models'] }).nicheKeywords, ['large language models']);
 });
+
+test('languages may be written as names; what is not a language is reported', () => {
+  assert.deepEqual(normalize({ languages: 'English, German' }).languages, ['en', 'de']);
+  assert.deepEqual(normalize({ languages: 'en-US, pt_BR, Deutsch, 日本語, Haitian Creole' }).languages, ['en', 'pt', 'de', 'ja', 'ht']);
+  assert.deepEqual(normalize({ languages: 'en de' }).languages, ['en', 'de']);
+  assert.deepEqual(normalize({ languages: 'Klingonese' }).languages, []);
+  assert.deepEqual(settings.badEntries('languages', ['English', 'Klingonese']), ['Klingonese']);
+  assert.deepEqual(settings.badEntries('languages', ['en', 'Deutsch']), []);
+});
+
+test('handle lists hold only what can be an X handle', () => {
+  assert.deepEqual(normalize({ ignoredAuthors: ['ok_name', 'not-a-handle', 'waytoolongforahandle'] }).ignoredAuthors, ['ok_name']);
+  assert.deepEqual(settings.badEntries('favoriteAuthors', ['ok_name', 'not-a-handle']), ['not-a-handle']);
+  assert.deepEqual(settings.badEntries('nicheKeywords', ['anything goes']), []);
+});
+
+test('two saves at once keep both changes', async () => {
+  const before = globalThis.browser;
+  const stored = {};
+  globalThis.browser = { storage: { local: {
+    get: async () => { await new Promise((r) => setTimeout(r, 2)); return structuredClone(stored); },
+    set: async (o) => { await new Promise((r) => setTimeout(r, 2)); Object.assign(stored, structuredClone(o)); },
+  } } };
+  try {
+    await Promise.all([settings.save({ showBadges: false }), settings.save({ dimThreshold: 40 }), settings.save({ showPanel: false })]);
+    assert.deepEqual([stored.settings.showBadges, stored.settings.dimThreshold, stored.settings.showPanel], [false, 40, false]);
+  } finally {
+    globalThis.browser = before;
+  }
+});
+
+test('while the first import runs, setup is not over', () => {
+  const now = Date.now();
+  const running = { done: false, how: 'importing', at: now - 60000 };
+  assert.equal(settings.onboardingPending(running, { replyLog: { 1: {} } }, now), true);
+  assert.equal(settings.importing(running, now), true);
+  // An import whose tab was closed doesn't hide the badges for good.
+  const lost = { ...running, at: now - 2 * 3600e3 };
+  assert.equal(settings.onboardingPending(lost, { replyLog: { 1: {} } }, now), false);
+  assert.equal(settings.onboardingPending(lost, {}, now), true, 'nothing imported: ask again');
+  assert.equal(settings.importing({ done: true, how: 'imported', at: now }, now), false);
+});

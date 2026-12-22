@@ -37,14 +37,14 @@
       <div class="title-row">
         <div>
           <h1 id="replies-h">Replies</h1>
-          <p class="sub" id="replies-finding"></p>
+          <p class="sub" id="replies-finding">Loading…</p>
         </div>
       </div>
       <div class="kpis" id="kpis"></div>
       <!-- 12 columns, 14px gutter on a 1152px column: span 7 + span 5 = 666.2 + 14 + 471.8 = 1152 -->
       <div class="grid">
         <article class="panel span-7">
-          <h2>Views by score at reply time</h2>
+          <h2>Views by score at reply time <small class="faint" id="by-score-est" hidden>est.</small></h2>
           <div id="by-score"></div>
           <p class="note" id="learned"></p>
         </article>
@@ -68,7 +68,7 @@
       <div class="title-row">
         <div>
           <h1 id="coaching-h">Coaching</h1>
-          <p class="sub" id="coach-basis"></p>
+          <p class="sub" id="coach-basis">Loading…</p>
         </div>
       </div>
       <div class="grid">
@@ -95,7 +95,7 @@
       <div class="title-row">
         <div>
           <h1 id="posts-h">Posts and quotes</h1>
-          <p class="sub" id="posts-finding"></p>
+          <p class="sub" id="posts-finding">Loading…</p>
         </div>
       </div>
       <div class="kpis" id="post-kpis"></div>
@@ -142,7 +142,7 @@
       <div class="title-row">
         <div>
           <h1 id="targets-h">Reply targets</h1>
-          <p class="sub" id="targets-sub"></p>
+          <p class="sub" id="targets-sub">Loading…</p>
         </div>
       </div>
       <div id="target-timelines"></div>
@@ -159,7 +159,7 @@
       <div class="title-row">
         <div>
           <h1 id="learning-h">Learning</h1>
-          <p class="sub" id="learning-sub"></p>
+          <p class="sub" id="learning-sub">Loading…</p>
         </div>
       </div>
       <!-- two stacked pairs of cards whose columns end close to level -->
@@ -194,12 +194,14 @@
       <div class="setting" id="account">
         <div class="setting-label">
           <h2>Your account</h2>
-          <p>Used to detect your follower count and to log your replies.</p>
+          <p>Used to detect your follower count and to log your replies and posts.</p>
+          <p>Reply Radar logs one account at a time. If you switch to another, each one's replies and posts are kept apart.</p>
         </div>
         <div class="setting-panel fields">
           <label class="field">
             <span>Your X handle</span>
-            <input type="text" data-key="myHandle" data-type="text" placeholder="yourhandle">
+            <input type="text" data-key="myHandle" data-type="text" placeholder="yourhandle" autocomplete="off" spellcheck="false">
+            <small>Leave it empty to use the account you are logged in to on X.</small>
           </label>
           <label class="field">
             <span>Follower count override</span>
@@ -214,6 +216,11 @@
               <option value="no">No</option>
             </select>
             <small id="premium-detected">Premium replies are ranked higher, so crowded posts score better.</small>
+          </label>
+          <label class="field">
+            <span>Your other accounts</span>
+            <input type="text" data-key="otherAccounts" data-type="handles" placeholder="@another" autocomplete="off" spellcheck="false">
+            <small>Reply Radar doesn't log these, and doesn't ask to when you are logged in with one.</small>
           </label>
         </div>
       </div>
@@ -269,7 +276,7 @@
           <label class="field">
             <span>Languages you reply in</span>
             <input type="text" data-key="languages" data-type="list" placeholder="en, es">
-            <small>Language codes. Leave empty to allow all.</small>
+            <small>Names or codes: English, es, 日本語. Posts in other languages score lower. Leave empty to allow all.</small>
           </label>
         </div>
       </div>
@@ -288,6 +295,7 @@
             <label class="field">
               <span>Dim below score <output data-for="dimThreshold"></output></span>
               <input type="range" min="0" max="100" step="1" data-key="dimThreshold" data-type="num">
+              <small>0 dims nothing.</small>
             </label>
             <label class="field">
               <span>Ignore posts older than, in hours</span>
@@ -344,10 +352,10 @@
           <p id="usage"></p>
         </div>
         <div class="setting-panel">
-          <p>Export a backup file whenever you like. Import restores it, on this computer or another one.</p>
+          <p>Export a backup file whenever you like, and restore it on this computer or another one.</p>
           <div class="buttons">
             <button type="button" class="btn" id="export">Export backup</button>
-            <button type="button" class="btn" id="import">Import backup</button>
+            <button type="button" class="btn" id="import">Restore a backup</button>
             <input type="file" id="import-file" accept="application/json,.json" hidden>
           </div>
         </div>
@@ -375,6 +383,10 @@
             <p><b>Reset settings</b>Puts every setting back to its default. Your handle and your data are kept.</p>
             <button type="button" class="btn danger" id="reset">Reset settings</button>
           </div>
+          <div class="danger-row">
+            <p><b>Delete everything</b>Deletes all of the above, your handle, account details and follower history. Reply Radar starts over as if just installed.</p>
+            <button type="button" class="btn danger" id="delete-all">Delete everything</button>
+          </div>
         </div>
       </div>
     </section>
@@ -386,24 +398,24 @@
   <div class="welcome" id="welcome" hidden>
     <section class="welcome-card" role="dialog" aria-modal="true" aria-labelledby="welcome-h">
       <h1 id="welcome-h">Welcome to Reply Radar</h1>
-      <p>Two quick steps, and everything stays in this browser.</p>
+      <p>Reply Radar reads the posts, profiles and notifications X shows you. It logs your replies and posts with their views, and keeps statistics on the posts and authors you scroll past, to score posts and learn what works for you. <b>All of it stays in this browser</b>; nothing is sent anywhere. <a href="https://github.com/Lampsdad/reply-radar/blob/main/PRIVACY.md" target="_blank" rel="noopener">Privacy policy</a></p>
       <h2 class="welcome-step">1. Tell it what you post about</h2>
       <div class="welcome-setup fields">
         <label class="field wide">
           <span>Niche keywords <span class="faint">Optional</span></span>
           <textarea rows="2" data-key="nicheKeywords" data-type="list" placeholder="For example: sourdough, home baking, bread*"></textarea>
-          <small>Separate them with commas. Posts and authors that mention them score higher, because views from your niche turn into followers far more often. You can change them any time in Settings.</small>
+          <small>Separate them with commas. Posts and authors that mention them score higher. You can change them any time in Settings.</small>
         </label>
         <label class="switch-row field wide"><span>I post about AI or academic research: also turn on the built-in AI and research topic</span><input class="switch" type="checkbox" id="welcome-topic"></label>
+        <p class="note field wide" id="welcome-langs" hidden></p>
       </div>
       <h2 class="welcome-step">2. Import your history</h2>
-      <p id="welcome-text">Import your replies and posts from the last 6 months, including ones you made in the X app.
-        Reply Radar opens X in a new tab, finds the account you are logged in to and scrolls your Replies tab, then your Posts tab, for you. It takes a few minutes; keep that tab in front until its box says Done.</p>
+      <p id="welcome-text">Reads your replies and posts from the last 6 months, including ones you made in the X app. It opens X in a new tab, finds the account you are logged in to and scrolls your Replies tab, then your Posts tab, for you. That takes a few minutes; keep that tab in front until its box says Done.</p>
+      <p class="note">Either button turns Reply Radar on, with the reading and logging described above. You can also import later, from the top of this page. Moving from another browser? <button type="button" class="text-btn" id="welcome-restore">Restore a backup</button></p>
       <div class="welcome-actions">
         <a class="btn primary" id="welcome-import" data-keyed="import" target="_blank" rel="noopener">Import from X</a>
         <button type="button" class="btn" id="welcome-skip">Skip for now</button>
       </div>
-      <p class="note">You can import again any time with <b>Import from X</b> at the top of this page.</p>
     </section>
   </div>
 

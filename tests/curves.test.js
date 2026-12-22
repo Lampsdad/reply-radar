@@ -236,21 +236,49 @@ test('fit with too few pairs falls back to the default shape', () => {
   assert.deepEqual(model.shape, { method: 'default', T: null, k: null, pairs: 20 });
   assert.ok(model.buckets.every((b) => b.shape === null));
   close(C.F(model, 100, 3e4, 300), 1 - Math.exp(-100 / 300), 1e-12, 'F falls back to fallbackT');
-  // Reach still learned (with T=240, k=1) and shrunk 30 posts' worth toward the default.
-  const b = model.buckets[2];
-  assert.equal(b.n, 10);
-  const logs = Array.from({ length: 10 }, (_, i) => Math.log((500 + i) / (1 - Math.exp(-200 / 240)) / 3e4)).sort((x, y) => x - y);
-  const med = (logs[4] + logs[5]) / 2;
-  close(b.logReach, (10 * med + 30 * Math.log(C.defaultReachRate(Math.pow(10, 4.5)))) / 40, 1e-12, 'logReach');
-  assert.ok(model.buckets.filter((x) => x !== b).every((x) => x.n === 0 && x.logReach === null));
+  // Reach waits for the curve: with too few pairs every bucket keeps the default rate.
+  assert.ok(model.buckets.every((x) => x.n === 0 && x.logReach === null && x.capped === false));
+  close(C.reachRate(model, 3e4), C.defaultReachRate(3e4), 0.05, 'default reach');
   assert.deepEqual(C.fit(null, { now: NOW }).shape, { method: 'default', T: null, k: null, pairs: 0 });
+  assert.deepEqual(C.fit(tracks, { now: NOW, fallbackT: 600 }).buckets, model.buckets);
+});
 
-  // With the lifespanMin setting passed in, reach is learned on that curve (what project() uses).
-  const at600 = C.fit(tracks, { now: NOW, fallbackT: 600 });
-  assert.deepEqual(at600.shape, model.shape);
-  const logs600 = Array.from({ length: 10 }, (_, i) => Math.log((500 + i) / (1 - Math.exp(-200 / 600)) / 3e4)).sort((x, y) => x - y);
-  close(at600.buckets[2].logReach, (10 * (logs600[4] + logs600[5]) / 2 + 30 * Math.log(C.defaultReachRate(Math.pow(10, 4.5)))) / 40, 1e-12, 'logReach at T=600');
-  assert.deepEqual(C.fit(tracks, { now: NOW, fallbackT: 240 }), model);
+// 40 posts seen at 10 min and again later: enough pairs to learn the curve (T = 240, k = 1).
+function pairedTracks(followers, lifetime) {
+  const tracks = {};
+  for (let i = 0; i < 40; i++) {
+    const late = 90 + i * 8;
+    tracks['y' + i] = { f: followers, c: NOW, s: [10, late].map((a) => [a, Math.round(lifetime * weibull(a, 240, 1))]) };
+  }
+  return tracks;
+}
+
+test('reach is learned from posts first seen young, not from ones that surfaced later', () => {
+  const tracks = pairedTracks(3000, 3000 * 0.25);
+  const model = C.fit(tracks, { now: NOW });
+  assert.equal(model.shape.method, 'fitted');
+  assert.equal(model.buckets[1].n, 40);
+  close(Math.exp(model.buckets[1].logReach), 0.227, 0.05, '40 posts at 0.25 shrunk toward the default 0.2');
+
+  // Small accounts whose posts reach the feed hours old are there because they went viral.
+  // Neither one sighting nor two of them may teach that small accounts always do.
+  for (let i = 0; i < 300; i++) {
+    tracks['v' + i] = { f: 400, c: NOW, s: i % 2 ? [[400, 60000]] : [[200, 40000], [400, 60000]] };
+  }
+  const viral = C.fit(tracks, { now: NOW });
+  assert.equal(viral.buckets[0].n, 0);
+  assert.equal(viral.buckets[0].logReach, null);
+});
+
+test('learned reach stays between a quarter and double the default, and says when it is held', () => {
+  const at = (lifetime) => C.fit(pairedTracks(3162, lifetime), { now: NOW });
+  const def = C.defaultReachRate(Math.pow(10, 3.5));
+  const high = at(3162 * 40);
+  close(Math.exp(high.buckets[1].logReach), 2 * def, 1e-9, 'ceiling');
+  assert.deepEqual(C.summary(high).buckets.map((b) => b.capped), [false, true, false, false, false]);
+  const low = at(3162 * 0.001 * 20);
+  assert.ok(Math.exp(low.buckets[1].logReach) >= def / 4 - 1e-12);
+  assert.ok(C.summary(low).buckets.every((b) => !b.capped));
 });
 
 test('fit recovers a planted Weibull shape and per-bucket reach', (t) => {
@@ -267,7 +295,7 @@ test('fit recovers a planted Weibull shape and per-bucket reach', (t) => {
     assert.ok(b.shape, `bucket ${b.label} has a shape`);
     close(b.shape.T, 180, 0.25, `${b.label} T within 25%`);
     assert.ok(Math.abs(b.shape.k - 0.8) <= 0.15, `${b.label} k within 0.15: ${b.shape.k}`);
-    assert.ok(b.n > 1000, `${b.label} reach n=${b.n}`);
+    assert.ok(b.n > 500, `${b.label} reach n=${b.n}`); // of 1200, those first seen within 30 min
     assert.ok(Math.abs(b.logReach - Math.log(PLANTED_REACH[i])) <= 0.15, `${b.label} reach within ~15%`);
     // reachRate at a bucket centre is that bucket's learned reach
     close(C.reachRate(model, Math.pow(10, b.center)), Math.exp(b.logReach), 1e-9, 'reachRate at centre');
@@ -370,14 +398,6 @@ test('project: older posts have less left, and projections stay sane', () => {
   const p = C.project(null, { views: 100, snapAge: 0, ageNow: 0, followers: null });
   assert.equal(p.F1, 1 - Math.exp(-1 / 240)); // snapAge floored at 1 minute
   assert.equal(p.prior, null);
-});
-
-test('summary flags reach rates held at the safety ceiling', () => {
-  const high = { buckets: C.BUCKETS.map((b, i) => ({ logReach: i < 3 ? Math.log(10) : Math.log(0.5) })) };
-  const s = C.summary(high);
-  assert.deepEqual(s.buckets.map((b) => b.capped), [true, true, true, false, false]);
-  s.buckets.slice(0, 3).forEach((b) => assert.equal(b.reachPerFollower, C.REACH_RATE_MAX));
-  assert.ok(C.summary(null).buckets.every((b) => b.capped === false));
 });
 
 test('summary is safe on a null model and reflects a fitted one', () => {

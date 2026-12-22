@@ -39,7 +39,7 @@ Reply Radar isn't in the browser stores yet. Install it from a release ZIP (or f
 
 1. Download `reply-radar-chrome-<version>.zip` from the [latest release](https://github.com/Lampsdad/reply-radar/releases/latest) and unzip it.
 2. Open `chrome://extensions` (or `brave://extensions`, `edge://extensions`).
-3. Turn on **Developer mode** (top right), click **Load unpacked** and pick the unzipped folder (the one with `manifest.json` in it).
+3. Turn on **Developer mode** (top right), click **Load unpacked** and pick the unzipped folder (the one with `manifest.json` in it). It needs version 111 or newer.
 4. Reload any open x.com tabs.
 
 Keep the folder where it is: the browser loads the extension from it. To update, replace the folder's contents with a newer release and click the reload icon on the extension's card. Your data stays.
@@ -59,7 +59,7 @@ Clone the repository and load the folder itself in place of the unzipped release
 ```bash
 git clone https://github.com/Lampsdad/reply-radar.git
 cd reply-radar
-python3 scripts/package.py   # writes dist/reply-radar-{chrome,firefox}-<version>.zip
+python3 scripts/package.py   # writes dist/reply-radar-{chrome,firefox}-<version>.zip (and the build for Mozilla's store)
 ```
 
 No npm install or build step is needed; the extension is plain JavaScript.
@@ -68,7 +68,7 @@ No npm install or build step is needed; the extension is plain JavaScript.
 
 <img src="assets/screenshots/welcome.png" width="380" align="right" alt="The welcome screen: niche keywords, an optional AI and research topic, and Import from X">
 
-Installing opens a short welcome screen.
+Installing opens a short welcome screen. It says what Reply Radar reads and keeps; nothing is read or logged until you import or skip.
 
 1. **Tell it what you post about.** Type a few niche keywords (say `sourdough, home baking, bread*`). Posts and authors that mention them score higher, because views from people in your niche turn into followers far more often. If you post about AI or academic research, you can also switch on the built-in **AI and research topic**, which recognizes that kind of post without keywords.
 2. **Import your history.** **Import from X** opens X in a new tab, finds the account you're logged in to, and scrolls your Replies and Posts tabs back six months for you, reading the views of everything you posted, including replies made in the X app. Keep that tab in front until its box says *Done*. You can skip this and run it later from the top of the insights page.
@@ -76,6 +76,8 @@ Installing opens a short welcome screen.
 Then just browse X as usual. Reply Radar logs each reply you make and gets more accurate as your replies age (a reply's views are compared with its prediction once it's 12 hours old). Revisit your profile's Replies tab now and then, or press **Refresh stats** in the popup, so it can read your latest view counts.
 
 Everything is adjustable later under **Insights → Settings**: your handle, follower count, Premium, niche keywords, muted words, favorite and ignored authors, the languages you reply in, and the model's defaults.
+
+**More than one account?** Reply Radar logs one at a time. When X is open with another account it asks once whether to switch or keep the first one; each account's replies and posts are kept apart, so switching back finds everything again.
 
 <br clear="right">
 
@@ -85,11 +87,12 @@ Everything is adjustable later under **Insights → Settings**: your handle, fol
   - Solid green: 70+, reply-worthy · green on a tint: 45–69, good · neutral: 25–44, marginal · faint: under 25, skip.
   - A dot on the corner means it scores high **and** is under an hour old: reply now.
   - `Replied` means you already did. `Ad`, `Old`, `Off` (an ignored author), `Closed` (you can't reply) and `Hidden` (you chose *Not for me*) aren't scored.
+- On an opened post the badge sits beside the **More** (…) button.
 - **Hover a badge** for the breakdown: how much of the post's audience is still to come, how many replies are ahead of yours, every boost or penalty (learned ones are marked) and a likely range.
-- **Click a badge** to pin it and teach it: **More like this**, **Not for me** (also hides the post), **Favorite** or **Ignore** the author.
+- **Click a badge** to pin it and teach it: **More like this**, **Not for me** (also hides the post), **Favorite** or **Ignore** the author. A second click takes each of them back.
 - **Dimming** fades posts below the threshold (25 by default) so good ones stand out.
 - **The Reply Radar panel** ranks the best posts you've scrolled past. Click one to jump to it (Ctrl/⌘-click opens it in a new tab); drag the header to move it. One slot may be a *Wildcard*, a decent post of a kind you rarely reply to, so the model keeps learning.
-- **The camera button** at the end of each post's action bar copies the post as a PNG, drawn in the tab from what X already loaded, without Reply Radar's badge.
+- **The camera button** at the end of each post's action bar copies the post as a PNG, drawn in the tab from what X already loaded, without Reply Radar's badge. The picture shows what the timeline shows: open a post first if X cuts it off with **Show more**.
 
 The badges, panel and tooltip follow X's Light, Dim or Lights out theme. Every piece can be switched off in the popup or in Settings.
 
@@ -127,7 +130,7 @@ Fresh posts from bigger accounts with few replies score highest; posts whose aud
 
 - **Read-only.** Reply Radar reads the data X already sends your browser to show your timeline, profile and notifications. It makes no extra requests to X (copying a post as an image re-reads pictures X is already showing), and never posts, likes, follows or messages. The only automation is the optional import, which scrolls your own profile at a reading pace while you watch.
 - **Local.** Everything is stored in your browser's extension storage. There's no server, account, analytics or telemetry; nothing is sent anywhere. Firefox's manifest declares that no data is collected. (Firefox does check this project's GitHub releases for updates, as it does for any add-on; nothing of yours goes with that request.)
-- **Yours.** **Settings → Data → Export backup** saves everything to a JSON file; **Import backup** restores it in any supported browser. Browser storage doesn't sync between computers, so use a backup to move your data.
+- **Yours.** **Settings → Data → Export backup** saves everything to a JSON file; **Restore a backup** loads it in any supported browser. Browser storage doesn't sync between computers, so use a backup to move your data. **Settings → Delete or reset → Delete everything** starts over as if just installed.
 - **Permissions:** `storage` and `unlimitedStorage` (for the local logs, usually a few MB), and access to `x.com` and `twitter.com` only.
 
 The [privacy policy](PRIVACY.md) has the details.

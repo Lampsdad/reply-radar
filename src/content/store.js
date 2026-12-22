@@ -145,6 +145,9 @@
      * Apply a storage.onChanged event: adopt the new stored values, then
      * replay our own edits that aren't in them yet. Our own write already
      * contains its in-flight edits; another tab's write doesn't.
+     * A change without the writer key comes from the insights page: a reset, a restored
+     * backup or "delete everything". It replaces the dataset, unsaved edits included, or
+     * the data you just deleted would come back.
      */
     function applyChanges(changes) {
       const w = changes[WRITER_KEY] && changes[WRITER_KEY].newValue;
@@ -153,6 +156,11 @@
         if (!Object.prototype.hasOwnProperty.call(defaults, key)) continue;
         const value = changes[key].newValue;
         data[key] = value != null ? value : clone(defaults[key]);
+        if (!w) {
+          delete pending[key];
+          if (inflight[key]) inflight[key] = [];
+          continue;
+        }
         if (!own) for (const fn of inflight[key] || []) fn(data[key]);
         for (const fn of pending[key] || []) fn(data[key]);
       }

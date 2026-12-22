@@ -187,18 +187,66 @@ test('competition buckets are labelled with the replies they hold', () => {
   assert.deepEqual(comp.map((b) => [b.label, b.n]), [['0–5', 2], ['6–25', 2], ['26–100', 2], ['101–500', 2], ['501+', 2]]);
 });
 
-// Regression: before the curve shape is fitted, reach was learned against T = 240
-// while project() used the lifespanMin setting, so velocity and prior disagreed.
-test('reach is learned on the same unfitted curve that scoring projects with', () => {
-  const S600 = settings.normalize({ lifespanMin: 600 });
+// Reach is only as good as the curve it is read off, so it waits for a fitted one. Then the prior
+// (reach) and the velocity projection must agree about a post that follows the curve exactly.
+test('reach is learned on the same fitted curve that scoring projects with', () => {
   const f = Math.round(Math.pow(10, 4.5)); // a bucket centre, so reachRate is that bucket's value
-  const onCurve = (age) => Math.round(f * 0.1 * (1 - Math.exp(-age / 600)));
+  const onCurve = (age) => Math.round(f * 0.2 * (1 - Math.exp(-age / 300)));
   const curveTracks = {};
-  for (let i = 0; i < 300; i++) curveTracks['t' + i] = { f, c: NOW - 3 * H, s: [[200, onCurve(200)]] };
-  const models = learn.fitAll({ curveTracks }, S600, NOW);
-  assert.equal(models.curve.shape.method, 'default');
-  const p = curves.project(models.curve, { views: onCurve(30), snapAge: 30, ageNow: 30, followers: f }, S600.lifespanMin);
-  assert.ok(Math.abs(Math.log(p.prior / p.velocityTotal)) < 0.05, `prior ${p.prior} vs velocity ${p.velocityTotal}`);
+  const seenTwice = (n) => {
+    for (let i = 0; i < n; i++) {
+      const [first, again] = [5 + (i * 7) % 26, 60 + (i * 37) % 900];
+      curveTracks['t' + i] = { f, c: NOW - 20 * H, s: [[first, onCurve(first)], [again, onCurve(again)]] };
+    }
+    return learn.fitAll({ curveTracks }, S, NOW).curve;
+  };
+  const few = seenTwice(20);
+  assert.equal(few.shape.method, 'default');
+  assert.ok(few.buckets.every((b) => b.logReach == null), 'no reach without a fitted curve');
+  const fitted = seenTwice(3000);
+  assert.equal(fitted.shape.method, 'fitted');
+  const p = curves.project(fitted, { views: onCurve(30), snapAge: 30, ageNow: 30, followers: f }, S.lifespanMin);
+  assert.ok(Math.abs(Math.log(p.prior / p.velocityTotal)) < 0.1, `prior ${p.prior} vs velocity ${p.velocityTotal}`);
+});
+
+test('residuals treat a prediction near zero like one view, not like nothing', () => {
+  // A reply to a dead post: predicted 0.01 views, got 20.
+  const log = makeLog(40);
+  const e = Object.values(log)[0];
+  e.metrics.views = 20;
+  e.snapshot = { ...e.snapshot, R: 0.01 };
+  const models = learn.fitAll({ replyLog: log }, S, NOW);
+  const r = learn.residuals(log, models, S).map.get(e.id);
+  assert.ok(r < Math.log(25), `×${Math.exp(r)}`);
+});
+
+test('forAccount leaves out what another of your accounts wrote', () => {
+  const data = {
+    replyLog: { 1: { id: '1', by: '7' }, 2: { id: '2', by: '8' }, 3: { id: '3' } },
+    postLog: { 4: { id: '4', by: '8' } },
+    authorStats: { someone: {} },
+  };
+  const mine = learn.forAccount(data, '7');
+  assert.deepEqual(Object.keys(mine.replyLog), ['1', '3'], 'entries that name no account stay');
+  assert.deepEqual(Object.keys(mine.postLog), []);
+  assert.equal(mine.authorStats, data.authorStats);
+  assert.equal(learn.forAccount(data, null).replyLog, data.replyLog, 'account not known yet: everything');
+  assert.equal(learn.forAccount({ replyLog: { 3: { id: '3' } } }, '7').postLog, undefined);
+});
+
+test('coaching says how many predictions were made after the fact', () => {
+  const log = makeLog(40);
+  Object.values(log).slice(0, 15).forEach((e) => { e.snapshot = { ...e.snapshot, est: 'curve' }; });
+  const models = learn.fitAll({ replyLog: log }, S, NOW);
+  const c = learn.coaching(log, models, S);
+  assert.deepEqual([c.basis, c.n, c.rebuilt], ['model', 40, 15]);
+});
+
+test('total views count every reply, settled or not', () => {
+  const log = makeLog(10);
+  const fresh = { ...Object.values(log)[0], id: '999', createdAt: Date.now() - 5 * 60000, metrics: { views: 1000, observedAt: Date.now() } };
+  const before = learn.insights(log, S).totalViews;
+  assert.equal(learn.insights({ ...log, 999: fresh }, S).totalViews, before + 1000);
 });
 
 test('insights group settled replies and measure whether the score works', () => {
@@ -333,4 +381,14 @@ test('a damaged backup is cleaned entry by entry before it is stored', () => {
   assert.equal(learn.cleanBackup('replyLog', []), null);
   assert.equal(learn.cleanBackup('settings', { myHandle: 'ok_name', dimThreshold: 'x' }).value.dimThreshold, 25);
   assert.equal(learn.cleanBackup('authorStats', { bob: { handle: {}, n: 3 } }).value.bob.handle, undefined);
+});
+
+test('a dataset none of whose entries can be read is refused, not stored as nothing', () => {
+  assert.equal(learn.cleanBackup('replyLog', { x: 1, y: null }), null);
+  assert.equal(learn.cleanBackup('followerLog', [['x', 1]]), null);
+  assert.equal(learn.cleanBackup('relevance', { pos: { ai: 'three' } }), null);
+  assert.deepEqual(learn.cleanBackup('replyLog', {}), { value: {}, kept: 0, dropped: 0 }, 'an empty dataset is fine');
+  // Words that are also names on every object are ordinary words.
+  const c = learn.cleanBackup('relevance', { pos: { constructor: 2 }, authors: { constructor: [1, 1] } });
+  assert.deepEqual([c.kept, c.value.pos.constructor, c.value.authors.constructor], [2, 2, [1, 1]]);
 });

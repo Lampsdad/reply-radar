@@ -18,7 +18,7 @@ You need **Node 20+** for the tests and **Python 3** for packaging. There are no
 
 ```bash
 npm test                         # node --test: parser, scoring, learning, storage and browser API tests
-python3 scripts/package.py       # dist/reply-radar-{chrome,firefox}-<version>.zip
+python3 scripts/package.py       # dist/reply-radar-{chrome,firefox}-<version>.zip, and the build for Mozilla's store
 npm run smoke                    # build, then install the Firefox ZIP into a fresh headless Firefox (Node 22+)
 npm run lint:firefox             # Mozilla's addons-linter (downloads web-ext via npx)
 python3 scripts/make_icons.py    # icons and logo files from one geometry (needs Pillow)
@@ -72,5 +72,7 @@ Everything is plain browser JavaScript, loaded in the order `manifest.json` list
 2. Move the **Unreleased** notes in `CHANGELOG.md` under a new `## x.y.z` heading, and set the same version in `manifest.json` and `package.json`.
 3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The **Release** workflow runs the tests and the smoke test, builds both ZIPs, has Mozilla sign the Firefox add-on (unlisted, using the `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` repository secrets), and publishes a GitHub release with the signed `.xpi`, both ZIPs, `updates.json` and checksums. That version's changelog section becomes the notes.
+
+5. Upload to the stores, once the add-on is listed there: see [docs/store-listing.md](docs/store-listing.md).
 
 Mozilla signs each version number once. If the workflow fails before the signing step, fix it, delete the tag and push it again. If it fails after signing, don't re-tag: download the signed file from the [Add-on Developer Hub](https://addons.mozilla.org/developers/addons), or release the next patch version.

@@ -53,7 +53,8 @@
       if (!read().settings) localStorage.setItem('clout-harness', JSON.stringify({ ...read(), settings: { myHandle: 'DemoUser' } }));
       // Setup counts as done so badges show; ?firstrun shows a new install's welcome prompt instead.
       const firstRun = new URLSearchParams(location.search).has('firstrun');
-      localStorage.setItem('clout-harness', JSON.stringify({ ...read(), onboarding: firstRun ? null : { done: true, how: 'harness', at: Date.now() } }));
+      localStorage.setItem('clout-harness', JSON.stringify(firstRun ? { settings: {} }
+        : { ...read(), onboarding: { done: true, how: 'harness', at: Date.now() } }));
       if (new URLSearchParams(location.search).has('quotes')) {
         const db = read();
         db.postLog = {};

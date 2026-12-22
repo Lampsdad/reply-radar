@@ -10,6 +10,7 @@
   window[FLAG] = true;
 
   const OP_RE = /\/graphql\/[^/?#]+\/([A-Za-z0-9_]+)/;
+  const PRIVATE_RE = /^dm|chat|inbox|message/i; // private messages and chats: never passed on
   const NOTIF_RE = /\/i\/api\/2\/notifications\/([a-z_]+)\.json/;
   const MAX_QUEUE = 40; // responses held until the content script says it is ready; oldest dropped first
   let ready = false;
@@ -24,7 +25,7 @@
   // notifications feed, which is where "X liked your reply" shows up.
   function opName(url) {
     const g = OP_RE.exec(url);
-    if (g) return g[1];
+    if (g) return PRIVATE_RE.test(g[1]) ? null : g[1];
     const n = NOTIF_RE.exec(url);
     return n ? 'Notifications_' + n[1] : null;
   }

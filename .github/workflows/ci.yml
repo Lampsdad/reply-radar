@@ -44,6 +44,11 @@ jobs:
           unzip -q dist/reply-radar-firefox-*.zip -d build/firefox
           # --self-hosted: the add-on is signed as unlisted and updates itself from GitHub (update_url).
           npx --yes web-ext@8 lint --self-hosted --source-dir build/firefox
+      - name: Lint the package for Mozilla's store
+        run: |
+          mkdir -p build/amo
+          unzip -q dist/store/reply-radar-amo-*.zip -d build/amo
+          npx --yes web-ext@8 lint --source-dir build/amo
       - name: Fresh-install smoke test (headless Firefox)
         run: |
           firefox --version
@@ -51,4 +56,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: reply-radar-zips
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/store/*.zip

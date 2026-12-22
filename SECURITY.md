@@ -11,7 +11,9 @@ Helpful details: the version, the browser, what an attacker could do, and steps 
 Reply Radar runs on x.com and keeps its data in the browser, so the most relevant problems are:
 
 - a web page, a link or a post on X that makes the extension run script, change settings or data, or start an import without the user's consent;
-- X data (or data a page script forges) that ends up in the extension's pages as HTML, or corrupts stored data;
+- X data (or data a page script forges) that ends up in the extension's pages as HTML, or breaks the stored data;
 - anything that sends the user's data off their computer.
+
+One limit is by design: Reply Radar believes what X's page shows it, so a script already running on x.com (or another extension there) can make up posts and counts for it to log, as it could for you to read. It can't reach the stored data directly.
 
 Only the latest release is supported.

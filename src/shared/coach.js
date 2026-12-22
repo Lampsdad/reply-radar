@@ -4,17 +4,25 @@
 // Style and timing reports work on residuals supplied by the caller,
 // r = ln(actual views / predicted views), one per settled reply. Residuals
 // remove the effect of which posts you picked (big accounts, early timing ...),
-// so what is left is about the reply itself. For a group of replies:
+// so what is left is about the reply itself. For a group of n replies:
 //
-//   ratio = exp(mean r in group − mean r overall)
+//   ratio = exp((mean r in group − mean r overall) · n / (n + SHRINK_N))
 //
-// 1.4 means replies in that group did 40% better than your typical reply.
+// 1.4 means replies in that group did 40% better than your typical reply. Views
+// are heavy-tailed, so one reply counts as at most CLIP above or below the
+// typical one, and small groups are pulled toward ×1.
+//
+// How fast you replied is the exception: the prediction already contains the
+// post's age, so its residual would show the model's error, not the effect of
+// being early. That report compares median views instead.
 (function (root) {
   'use strict';
   const NS = (root.Clout = root.Clout || {});
   const U = NS.util;
 
-  const MIN_GROUP = 3;
+  const MIN_GROUP = 5; // replies a group needs before it gets a ratio
+  const SHRINK_N = 5; // a group of this size keeps half of its measured effect
+  const CLIP = 2; // in ln: ×7.4
   const MIN = 60000;
   const HOUR = 60 * MIN;
   const DAY = 24 * HOUR;
@@ -47,7 +55,9 @@
     };
   }
 
-  // Residual of every usable entry, computed once.
+  const viewsOf = (e) => (e.metrics && Number.isFinite(e.metrics.views) ? e.metrics.views : null);
+
+  // Residual of every usable entry, computed once and kept within CLIP of the typical one.
   function withResiduals(entries, residual) {
     const out = [];
     for (const e of entries || []) {
@@ -55,12 +65,27 @@
       const r = typeof residual === 'function' ? residual(e) : null;
       if (r != null && Number.isFinite(r)) out.push({ e, r });
     }
+    const mid = U.median(out.map((p) => p.r));
+    for (const p of out) p.r = U.clamp(p.r, mid - CLIP, mid + CLIP);
     return out;
   }
 
-  function group(label, rs, m) {
-    const g = U.mean(rs);
-    return { label, n: rs.length, ratio: rs.length >= MIN_GROUP && g != null ? Math.exp(g - m) : null };
+  const shrunk = (diff, n) => Math.exp(diff * n / (n + SHRINK_N));
+
+  /** One group's row. pts: its { e, r }; m: the mean residual of all replies. */
+  function group(label, pts, m) {
+    const n = pts.length;
+    return {
+      label, n, medianViews: U.median(pts.map((p) => viewsOf(p.e))),
+      ratio: n >= MIN_GROUP ? shrunk(U.mean(pts.map((p) => p.r)) - m, n) : null,
+    };
+  }
+
+  /** The same row from views alone: the group's median against the median of all replies. */
+  function rawGroup(label, pts, typical) {
+    const g = group(label, pts, 0);
+    const known = g.n >= MIN_GROUP && g.medianViews != null;
+    return { ...g, ratio: known ? shrunk(Math.log1p(g.medianViews) - Math.log1p(typical), g.n) : null };
   }
 
   const flag = (k) => (e) => {
@@ -84,7 +109,7 @@
     { key: 'media', label: 'Image or video', get: flag('media'), groups: YES_NO },
     { key: 'link', label: 'Contains a link', get: flag('link'), groups: YES_NO },
     { key: 'emoji', label: 'Uses emoji', get: flag('emoji'), groups: YES_NO },
-    { key: 'speed', label: 'How fast you replied', get: replySpeed,
+    { key: 'speed', label: 'How fast you replied', get: replySpeed, raw: true,
       groups: [['< 10 min', 0, 10], ['10–30 min', 10, 30], ['30–120 min', 30, 120], ['2 h+', 120, Infinity]] },
   ];
 
@@ -92,19 +117,20 @@
   function styleReport(entries, residual) {
     const pts = withResiduals(entries, residual);
     const m = U.mean(pts.map((p) => p.r));
+    const typical = U.median(pts.map((p) => viewsOf(p.e)));
     return DIMS.map((d) => {
       const buckets = d.groups.map(() => []);
-      for (const { e, r } of pts) {
-        const x = d.get(e);
+      for (const p of pts) {
+        const x = d.get(p.e);
         if (x == null) continue;
         const i = d.groups.findIndex(([, lo, hi]) => x >= lo && x < hi);
-        if (i >= 0) buckets[i].push(r);
+        if (i >= 0) buckets[i].push(p);
       }
       const groups = [];
       d.groups.forEach(([label], i) => {
-        if (buckets[i].length) groups.push(group(label, buckets[i], m));
+        if (buckets[i].length) groups.push(d.raw ? rawGroup(label, buckets[i], typical) : group(label, buckets[i], m));
       });
-      return { key: d.key, label: d.label, groups };
+      return { key: d.key, label: d.label, raw: !!d.raw, groups };
     });
   }
 
@@ -136,10 +162,10 @@
     const m = U.mean(pts.map((p) => p.r));
     const hours = HOUR_LABELS.map(() => []);
     const days = DAY_LABELS.map(() => []);
-    for (const { e, r } of pts) {
-      const { hour, day } = localParts(e.createdAt, tzOffsetMin);
-      hours[Math.floor(hour / 3)].push(r);
-      days[day].push(r);
+    for (const p of pts) {
+      const { hour, day } = localParts(p.e.createdAt, tzOffsetMin);
+      hours[Math.floor(hour / 3)].push(p);
+      days[day].push(p);
     }
     // Fixed-length arrays (n = 0, ratio = null for empty slots) so charts keep their axes.
     return {
@@ -295,23 +321,25 @@
   }
 
   // Follower gains between sorted, de-duplicated [t, followers] observations,
-  // thinned so consecutive points are >= 1 h apart; pairs more than 7 days apart are skipped.
+  // thinned so consecutive points are >= 1 h apart; pairs more than 7 days apart are skipped, and so
+  // are pairs read from two of your accounts (the optional third value is the account's X user id).
   function followerIntervals(followerLog) {
     const byT = new Map();
     for (const p of followerLog || []) {
       if (!Array.isArray(p)) continue;
       const t = num(p[0]);
       const f = num(p[1]);
-      if (t != null && f != null) byT.set(t, f);
+      if (t != null && f != null) byT.set(t, [t, f, p[2] || null]);
     }
-    const pts = [...byT.entries()].sort((a, b) => a[0] - b[0]);
+    const pts = [...byT.values()].sort((a, b) => a[0] - b[0]);
     const out = [];
     let a = pts[0];
     for (let i = 1; i < pts.length; i++) {
       const b = pts[i];
       const dt = b[0] - a[0];
-      if (dt < HOUR) continue; // too close: wait for a later observation
-      if (dt <= 7 * DAY) out.push({ t1: a[0], t2: b[0], gain: b[1] - a[1] });
+      const switched = a[2] && b[2] && a[2] !== b[2];
+      if (dt < HOUR && !switched) continue; // too close: wait for a later observation
+      if (dt <= 7 * DAY && !switched) out.push({ t1: a[0], t2: b[0], gain: b[1] - a[1] });
       a = b;
     }
     return out;

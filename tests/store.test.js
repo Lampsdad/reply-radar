@@ -166,4 +166,18 @@ for (const namespace of ['chrome', 'browser']) {
     assert.equal(b.db.__rrWriter.seq, 1);
   });
 
+  test('a reset or restored backup drops edits that were not saved yet', async () => {
+    const b = makeBrowser(namespace);
+    const { createStore } = loadStore(b);
+    const tab = createStore({ defaults: { counts: { n: 0, ids: [] } }, delays: { counts: 60000 } });
+    b.listeners.push((changes) => tab.applyChanges(changes));
+    await tab.load();
+    tab.mutate('counts', inc('old'));
+    await b.storage.set({ counts: { n: 0, ids: [] } }); // the insights page: no writer key
+    await wait(10);
+    assert.deepEqual(tab.data.counts, { n: 0, ids: [] });
+    tab.mutate('counts', inc('new'));
+    await tab.flush();
+    assert.deepEqual(b.db.counts, { n: 1, ids: ['new'] });
+  });
 }

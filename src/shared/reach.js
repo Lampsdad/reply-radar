@@ -155,9 +155,10 @@
       const topics = tokens.map((t) => compare(styled, t, (e) => (e.topics || []).includes(t))).filter(Boolean)
         .sort((a, b) => b.ratio - a.ratio).slice(0, 8);
       const values = new Map(rs.map((r) => [r.e.id, r.y]));
-      const timing = NS.coach.timingReport(rs.map((r) => r.e), (e) => values.get(e.id));
-      // Coach supports groups of 3; post reports use the stricter minimum of 5.
-      for (const groups of [timing.byHour, timing.byDay]) for (const g of groups) if (g.n < 5 || rs.length - g.n < 5) g.ratio = null;
+      // The comparable reading, not the latest one, so groups show views at the same age.
+      const timing = NS.coach.timingReport(rs.map((r) => ({ ...r.e, metrics: { ...r.e.metrics, views: r.m.views } })), (e) => values.get(e.id));
+      // A ratio also needs 5 posts outside the group to compare with.
+      for (const groups of [timing.byHour, timing.byDay]) for (const g of groups) if (rs.length - g.n < 5) g.ratio = null;
       const rates = ['likes', 'replies', 'reposts', 'quotes', 'bookmarks'].map((key) => {
         const obs = rs.filter((r) => r.m.views > 0 && valid(r.m[key]));
         return { key, n: obs.length, perK: U.median(obs.map((r) => 1000 * r.m[key] / r.m.views)) };

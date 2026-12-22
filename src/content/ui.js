@@ -57,25 +57,51 @@
     if (html.dataset.cloutTheme !== theme) html.dataset.cloutTheme = theme;
   }
 
+  /** Follow X's display setting as soon as it changes: X repaints the body and leaves its elements in place. */
+  function watchTheme() {
+    if (typeof MutationObserver !== 'function' || !document.body) return;
+    const seen = new MutationObserver(() => { if (document.documentElement.dataset.cloutTheme) syncTheme(); });
+    for (const el of [document.body, document.documentElement]) seen.observe(el, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+
+  /** With badges, the panel and the copy button all switched off, leave nothing of ours on the page. */
+  function dropTheme() {
+    delete document.documentElement.dataset.cloutTheme;
+  }
+
   // ---------------------------------------------------------------- badges --
 
   function placeBadge(article, badge) {
     const avatar = article.querySelector('[data-testid="Tweet-User-Avatar"]');
     const column = avatar && avatar.parentElement;
-    // Timeline posts have a vertical avatar column with free space under the
-    // avatar. The focused post on a post page lays avatar + name out in a row.
-    if (column && getComputedStyle(column).flexDirection.startsWith('column')) {
+    const bar = actionBar(article);
+    const isRow = (el) => !!el && !getComputedStyle(el).flexDirection.startsWith('column');
+    // Timeline posts have an avatar column as tall as the post, with free space under the avatar.
+    if (column && !isRow(column) && (!bar || (column.parentElement && column.parentElement.contains(bar)))) {
       badge.dataset.place = 'avatar';
       avatar.insertAdjacentElement('afterend', badge);
-    } else {
-      badge.dataset.place = 'float';
-      if (getComputedStyle(article).position === 'static') article.classList.add('clout-rel');
-      article.appendChild(badge);
+      return;
     }
+    // The opened post has one short row with the avatar, the name and the "More" button, and its text
+    // and action bar below: the badge goes into that row, before the buttons.
+    const name = article.querySelector('[data-testid="User-Name"]');
+    let more = article.querySelector('[data-testid="caret"]');
+    while (more && more !== article && more.parentElement && !more.parentElement.contains(name)) more = more.parentElement;
+    if (name && more && more !== article && isRow(more.parentElement)) {
+      badge.dataset.place = 'row';
+      more.insertAdjacentElement('beforebegin', badge);
+      return;
+    }
+    badge.dataset.place = 'float';
+    if (getComputedStyle(article).position === 'static') article.classList.add('clout-rel');
+    article.appendChild(badge);
   }
 
+  const isOpened = (id) => location.pathname.split('/status/')[1]?.split('/')[0] === id;
+
   function decorate(article, rec, res, S) {
-    const dim = S.dimLowScores && !res.replied &&
+    // Not the post whose page this is: you opened it to read it.
+    const dim = S.dimLowScores && S.dimThreshold > 0 && !res.replied && !isOpened(rec.id) &&
       (res.excluded ? res.excluded !== 'own' : res.score < S.dimThreshold);
     article.classList.toggle('clout-dim', !!dim);
 
@@ -89,6 +115,7 @@
       badge = null;
     }
     if (!badge) {
+      if (!document.documentElement.dataset.cloutTheme) syncTheme();
       badge = document.createElement('div');
       badge.setAttribute('role', 'button');
       badge.tabIndex = 0;
@@ -96,7 +123,7 @@
       placeBadge(article, badge);
     }
     badge.cloutData = { rec, res };
-    const key = [rec.id, res.excluded, res.score, U.fmtNum(res.est), res.replied, res.feedback, JSON.stringify(res.quoteHistory), res.flags.map((f) => f.id).join(',')].join('|');
+    const key = [rec.id, res.excluded, res.score, U.fmtNum(res.est), res.replied, res.feedback, res.favorite, JSON.stringify(res.quoteHistory), res.flags.map((f) => f.id).join(',')].join('|');
     if (badge.dataset.key === key) return;
     badge.dataset.key = key;
     badge.dataset.cloutId = rec.id;
@@ -113,29 +140,39 @@
     } else {
       scoreEl.textContent = String(res.score);
       estEl.textContent = res.replied ? 'Replied' : '~' + U.fmtNum(res.est);
-      badge.setAttribute('aria-label', `Reply Radar score ${res.score}, ${res.tierLabel}${now ? ', reply now' : ''}. About ${U.fmtNum(res.est)} views on a reply.`);
+      badge.setAttribute('aria-label', `Reply Radar score ${res.score}, ${res.tierLabel}${now ? ', reply now' : ''}. About ${U.countOf(res.est, 'view', 'views')} on a reply.`);
     }
     if (tooltip.pinned === badge || tooltip.hover === badge) tooltip.show(badge);
+  }
+
+  /** An article that no longer shows a post we can name (X recycles them) must not keep the last one's badge. */
+  function undecorate(article) {
+    const badge = article.querySelector('.clout-badge');
+    if (badge) badge.remove();
+    article.classList.remove('clout-dim');
   }
 
   function removeAll() {
     for (const b of document.querySelectorAll('.clout-badge')) b.remove();
     for (const a of document.querySelectorAll('article.clout-dim')) a.classList.remove('clout-dim');
-    tooltip.hide(true);
+    tooltip.drop();
   }
 
   // --------------------------------------------------------------- tooltip --
 
   function actionsHtml(rec, res) {
     const fb = res.feedback || 0;
+    const who = '@' + esc(rec.handle);
     const btn = (act, label, on) =>
       `<button type="button" data-act="${act}"${on === undefined ? '' : ` aria-pressed="${on}"`}>${label}</button>`;
-    return `<div class="clout-tt-actions" data-id="${esc(rec.id)}">
-      ${btn(fb > 0 ? 'clear' : 'up', 'More like this', fb > 0)}
-      ${btn(fb < 0 ? 'clear' : 'down', 'Not for me', fb < 0)}
-      ${btn('favorite', 'Favorite @' + esc(rec.handle))}
-      ${btn('ignore', 'Ignore @' + esc(rec.handle))}
-    </div>`;
+    // Each of these switches itself off again on a second click.
+    const buttons = res.ignored ? [btn('ignore', 'Stop ignoring ' + who)] : [
+      btn(fb > 0 ? 'clear' : 'up', 'More like this', fb > 0),
+      btn(fb < 0 ? 'clear' : 'down', 'Not for me', fb < 0),
+      btn('favorite', 'Favorite ' + who, !!res.favorite),
+      btn('ignore', 'Ignore ' + who),
+    ];
+    return `<div class="clout-tt-actions" data-id="${esc(rec.id)}">${buttons.join('')}</div>`;
   }
 
   /** The reply window: the post's projected views, the part already gone and the part still to come. */
@@ -144,18 +181,19 @@
     const left = U.clamp(m.remaining / m.total, 0, 1);
     const premium = m.premium ? ', counted lower with Premium' : '';
     return `<div class="clout-tt-window">
-      <div class="clout-tt-row"><span>Still to come</span><b>~${U.fmtNum(m.remaining)} of ~${U.fmtNum(m.total)} views</b></div>
+      <div class="clout-tt-row"><span>Still to come</span><b>~${U.fmtNum(m.remaining)} of ~${U.countOf(m.total, 'view', 'views')}</b></div>
       <div class="clout-tt-track" aria-hidden="true">
         <span class="clout-tt-gone" style="width:${((1 - left) * 100).toFixed(1)}%"></span><span class="clout-tt-left" style="width:${(left * 100).toFixed(1)}%"></span>
       </div>
-      <div class="clout-tt-row"><span>${U.fmtNum(m.nEff)} replies ahead of yours${premium}</span><b>${fmtMult(m.visibility)} visibility</b></div>
+      <div class="clout-tt-row"><span>${U.countOf(m.nEff, 'reply', 'replies')} ahead of yours${premium}</span><b>${fmtMult(m.visibility)} visibility</b></div>
     </div>`;
   }
 
   function tooltipHtml(rec, res, pinned) {
-    const hint = '<p class="clout-tt-hint">Click the score to rate this post or mute its author.</p>';
+    const hint = (text) => `<p class="clout-tt-hint">${text}</p>`;
     if (res.excluded) {
-      const footer = res.excluded === 'dismissed' ? (pinned ? actionsHtml(rec, res) : hint) : '';
+      const undo = { dismissed: 'Click “Hidden” to undo.', ignored: `Click “Off” to stop ignoring @${esc(rec.handle)}.` }[res.excluded];
+      const footer = !undo ? '' : pinned ? actionsHtml(rec, res) : hint(undo);
       return `<div class="clout-tt-title">${esc(res.excludedLabel)}</div><p class="clout-tt-note">Not scored.</p>${footer}`;
     }
     const m = res.model;
@@ -164,7 +202,8 @@
     const factors = res.factors.length
       ? res.factors.map((f) => `<li><b class="${multClass(f.mult)}">${fmtMult(f.mult)}</b> ${esc(f.label)}${f.learned ? ' <span class="clout-faint">(learned)</span>' : ''}</li>`).join('')
       : '<li class="clout-faint">No adjustments</li>';
-    const author = rec.followers != null ? `${U.fmtNum(rec.followers)} followers` : 'followers unknown';
+    const author = rec.followers != null ? U.countOf(rec.followers, 'follower', 'followers') : 'followers unknown';
+    const views = m.viewsKnown ? U.fmtNum(m.views) : m.views > 0 ? `~${U.fmtNum(m.views)} (estimated)` : rec.views === 0 ? '0' : 'not shown yet';
     const learning = [
       L.curve ? 'view curve learned' : 'default view curve',
       L.field ? 'reply visibility learned' : 'default reply visibility',
@@ -175,28 +214,28 @@
     const source = m.source === 'dom'
       ? '<p class="clout-tt-warn">Page-only data: author size unknown, so this estimate is rough.</p>'
       : '';
-    const range = res.range ? `, <span class="clout-nowrap">likely ${U.fmtNum(res.range[0])}–${U.fmtNum(res.range[1])}</span>` : '';
+    const range = res.range ? `, <span class="clout-nowrap">between ${U.fmtNum(res.range[0])} and ${U.fmtNum(res.range[1])}</span>` : '';
     const q = res.quoteHistory;
     const quote = q ? `<p class="clout-tt-note">Quote history: median ${U.fmtNum(q.median)} views at 24–72h; middle 60% ${U.fmtNum(q.range[0])}–${U.fmtNum(q.range[1])} (${q.n} ${q.matched ? 'quotes of similar-size authors at similar ages' : 'past quote posts'}). Historical comparison, not a prediction for your unwritten quote.</p>` : '';
     return `
       <div class="clout-tt-head">
         <span class="clout-score clout-t-${res.tier}">${res.score}</span>
         <div><div class="clout-tt-title">${esc(res.tierLabel)}</div>
-        <div class="clout-tt-sub">~${U.fmtNum(res.est)} views likely on your reply${range}</div></div>
+        <div class="clout-tt-sub">~${U.countOf(res.est, 'view', 'views')} likely on your reply${range}</div></div>
       </div>
       ${windowHtml(m)}
       ${flags ? `<div class="clout-tt-tags">${flags}</div>` : ''}
       <dl class="clout-tt-grid">
         <dt>Posted</dt><dd>${U.fmtAge(res.ageMin)} ago</dd>
         <dt>Author</dt><dd>@${esc(rec.handle)} · ${author}</dd>
-        <dt>Views</dt><dd>${U.fmtNum(m.views)}${m.viewsKnown ? '' : ' (estimated)'}</dd>
-        <dt>Replies</dt><dd>${U.fmtNum(m.replies)} · ${U.fmtNum(rec.likes)} likes</dd>
+        <dt>Views</dt><dd>${views}</dd>
+        <dt>Replies</dt><dd>${U.fmtNum(m.replies)} · ${U.countOf(rec.likes, 'like', 'likes')}</dd>
       </dl>
       <ul class="clout-tt-factors">${factors}</ul>
       ${source}
       ${quote}
       <p class="clout-tt-note">Model: ${esc(learning)}.</p>
-      ${pinned ? actionsHtml(rec, res) : hint}`;
+      ${pinned ? actionsHtml(rec, res) : hint('Click the score to rate this post, or favorite or ignore its author.')}`;
   }
 
   let handlers = null;
@@ -217,6 +256,7 @@
         this.el.id = 'clout-tooltip';
         this.el.setAttribute('role', 'dialog');
         this.el.setAttribute('aria-label', 'Reply Radar score details');
+        this.el.tabIndex = -1; // takes the focus when a badge is opened from the keyboard
         document.body.appendChild(this.el);
       }
       return this.el;
@@ -226,7 +266,9 @@
       if (!data || !badge.isConnected) return;
       const el = this.ensure();
       const pinned = this.pinned === badge;
+      const focused = el.contains(document.activeElement) ? [...el.querySelectorAll('button')].indexOf(document.activeElement) : -2;
       el.innerHTML = tooltipHtml(data.rec, data.res, pinned);
+      if (focused > -2) this.focus(Math.max(0, focused)); // pressing a button repaints it: stay there
       el.classList.toggle('pinned', pinned);
       el.style.display = 'block';
       // A short window makes it scroll: another post's details start at the top, a re-render keeps the place.
@@ -247,6 +289,16 @@
       this.pinned = null;
       this.shown = null;
       if (this.el) this.el.style.display = 'none';
+    },
+    focus(i = 0) {
+      const buttons = this.el.querySelectorAll('button');
+      (buttons[Math.min(i, buttons.length - 1)] || this.el).focus({ preventScroll: true });
+    },
+    drop() {
+      this.hide(true);
+      this.hover = null;
+      this.el?.remove();
+      this.el = null;
     },
   };
 
@@ -285,19 +337,36 @@
         tooltip.show(badge);
       }
     }, true);
-    // A focused badge opens with Enter or Space, like a button; Escape closes the details.
+    // A focused badge opens with Enter or Space, like a button, and the focus moves into the details,
+    // which are at the end of the page. Escape closes them and goes back to the badge.
     document.addEventListener('keydown', (e) => {
+      if (!e.target.closest) return;
+      const inside = e.target.closest('#clout-tooltip');
       if (e.key === 'Escape' && tooltip.pinned) {
+        const badge = tooltip.pinned;
         tooltip.hide(true);
+        if (inside) {
+          e.stopPropagation();
+          badge.focus({ preventScroll: true });
+        }
         return;
       }
-      const badge = (e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('.clout-badge');
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (inside) { // the button still gets its click; X's own shortcuts don't see the key
+        e.stopPropagation();
+        return;
+      }
+      const badge = e.target.closest('.clout-badge');
       if (!badge) return;
       e.preventDefault();
       e.stopPropagation();
       tooltip.pinned = tooltip.pinned === badge ? null : badge;
-      if (tooltip.pinned) tooltip.show(badge);
-      else tooltip.hide(true);
+      if (tooltip.pinned) {
+        tooltip.show(badge);
+        tooltip.focus();
+      } else {
+        tooltip.hide(true);
+      }
     }, true);
     // Page scrolls only: a scroll inside the tooltip doesn't bubble, so it can't close it here.
     addEventListener('scroll', () => {
@@ -324,8 +393,9 @@
     foot: null,
     lastHtml: '',
     dragging: false,
+    placed: false, // dragged somewhere, rather than docked in the corner
 
-    mount(handlers) {
+    mount() {
       if (this.el) return;
       syncTheme();
       document.getElementById('clout-panel')?.remove(); // an old instance's (see tooltip.ensure)
@@ -348,23 +418,48 @@
       this.foot = el.querySelector('.clout-p-foot');
 
       el.querySelector('[data-act="collapse"]').addEventListener('click', () => {
+        const { top } = el.getBoundingClientRect();
         handlers.onCollapse(!el.classList.contains('collapsed'));
+        // It is anchored by its bottom edge, so folding a panel that was dragged high up would drop its
+        // header down the page, away from the pointer.
+        const vh = document.documentElement.clientHeight;
+        if (!this.placed || top > vh / 2) return;
+        el.style.bottom = Math.round(vh - top - el.offsetHeight) + 'px';
+        this.clampIntoView();
+        handlers.onMove(this.position());
       });
       this.list.addEventListener('click', (e) => {
         const li = e.target.closest('li[data-id]');
         if (!li) return;
         e.preventDefault();
-        if (e.target.closest('[data-act="dismiss"]')) handlers.onFeedback(li.dataset.id, 'down');
-        else handlers.onSelect(li.dataset.id, li.dataset.handle, e);
+        if (e.target.closest('[data-act="dismiss"]')) {
+          const { id } = li.dataset;
+          handlers.onFeedback(id, 'down');
+          toast.show(`Hidden: @${li.dataset.handle}'s post isn't for you.`, { action: { label: 'Undo', onClick: () => handlers.onFeedback(id, 'clear') } });
+        } else {
+          handlers.onSelect(li.dataset.id, li.dataset.handle, e);
+        }
       });
       this.list.addEventListener('keydown', (e) => {
         const li = (e.key === 'Enter' || e.key === ' ') && e.target.matches('li[data-id]') && e.target;
         if (!li) return;
         e.preventDefault();
+        e.stopPropagation();
         handlers.onSelect(li.dataset.id, li.dataset.handle, e);
       });
       this.installDrag(el.querySelector('.clout-p-head'));
-      addEventListener('resize', () => this.clampIntoView());
+      if (!this.resizing) addEventListener('resize', () => this.clampIntoView());
+      this.resizing = true;
+    },
+
+    unmount() {
+      this.el?.remove();
+      this.el = null;
+      this.lastHtml = '';
+    },
+
+    position() {
+      return { right: parseFloat(this.el.style.right) || 0, bottom: parseFloat(this.el.style.bottom) || 0 };
     },
 
     installDrag(head) {
@@ -394,7 +489,10 @@
           removeEventListener('mousemove', move, true);
           removeEventListener('mouseup', up, true);
           this.dragging = false;
-          if (moved) handlers.onMove({ right: parseFloat(el.style.right) || 0, bottom: parseFloat(el.style.bottom) || 0 });
+          if (moved) {
+            this.placed = true;
+            handlers.onMove(this.position());
+          }
         };
         addEventListener('mousemove', move, true);
         addEventListener('mouseup', up, true);
@@ -406,22 +504,28 @@
       const right = parseFloat(this.el.style.right);
       const bottom = parseFloat(this.el.style.bottom);
       const { clientWidth: vw, clientHeight: vh } = document.documentElement;
-      // Keep at least 120px of the panel's width on screen, and its top: it is anchored by its
-      // bottom, so it grows upward as the list fills or expands and could push the header off screen.
-      if (Number.isFinite(right)) this.el.style.right = U.clamp(right, 0, Math.max(0, vw - 120)) + 'px';
+      // Keep all of it on screen, in a window narrower than the one it was dragged in too. It is anchored by
+      // its bottom, so it grows upward as the list fills or expands and could push the header off screen.
+      if (Number.isFinite(right)) this.el.style.right = U.clamp(right, 0, Math.max(0, vw - this.el.offsetWidth)) + 'px';
       if (Number.isFinite(bottom)) this.el.style.bottom = U.clamp(bottom, 0, Math.max(0, vh - this.el.offsetHeight)) + 'px';
     },
 
-    apply(S) {
-      if (!this.el) return;
+    /** hidden: keep it off the page for now (setup, X's photo viewer, a dialog of X's). */
+    apply(S, { hidden = false } = {}) {
+      if (!S.showPanel) {
+        this.unmount();
+        return;
+      }
+      this.mount();
       syncTheme();
-      this.el.style.display = S.showPanel ? '' : 'none';
+      this.el.style.display = hidden ? 'none' : '';
       this.el.classList.toggle('collapsed', S.panelCollapsed);
       const btn = this.el.querySelector('[data-act="collapse"]');
       btn.setAttribute('aria-label', S.panelCollapsed ? 'Expand the panel' : 'Collapse the panel');
       btn.setAttribute('aria-expanded', String(!S.panelCollapsed));
       btn.title = S.panelCollapsed ? 'Expand' : 'Collapse';
       if (this.dragging) return;
+      this.placed = !!S.panelPos;
       if (S.panelPos) {
         this.el.style.right = S.panelPos.right + 'px';
         this.el.style.bottom = S.panelPos.bottom + 'px';
@@ -444,29 +548,41 @@
           const text = String(t.text || '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 110);
           const avatar = t.avatar ? `<img class="clout-p-av" src="${esc(t.avatar)}" alt="">` : '<span class="clout-p-av"></span>';
           const words = [wildcard ? 'Wildcard' : '', ...r.flags.map((f) => FLAG_WORDS[f.id] || '')].filter(Boolean);
-          const title = wildcard ? ' title="Wildcard: a kind of post you have rarely replied to. Replying here teaches Reply Radar something new."' : '';
-          return `<li data-id="${esc(t.id)}" data-handle="${esc(t.handle)}" tabindex="0"${title}>
+          const title = wildcard ? 'Wildcard: a kind of post you have rarely replied to. Replying here teaches Reply Radar something new.'
+            : 'Go to this post, or open it in a new tab if X has unloaded it from this page';
+          return `<li data-id="${esc(t.id)}" data-handle="${esc(t.handle)}" tabindex="0" title="${title}">
             <span class="clout-score clout-t-${r.tier}">${r.score}</span>
             <div class="clout-p-body">
-              <div class="clout-p-meta">${avatar}<b>@${esc(t.handle)}</b>${t.followers != null ? `<span>${U.fmtNum(t.followers)} followers</span>` : ''}</div>
+              <div class="clout-p-meta">${avatar}<b>@${esc(t.handle)}</b>${t.followers != null ? `<span>${U.countOf(t.followers, 'follower', 'followers')}</span>` : ''}</div>
               <div class="clout-p-text">${esc(text) || '<i>Media only</i>'}</div>
-              <div class="clout-p-tags">${[`${U.fmtAge(r.ageMin)} ago`, `${U.fmtNum(t.replies)} replies`, ...words].map(esc).join(' · ')}</div>
+              <div class="clout-p-tags">${[`${U.fmtAge(r.ageMin)} ago`, U.countOf(t.replies, 'reply', 'replies'), ...words].map(esc).join(' · ')}</div>
             </div>
             <span class="clout-p-side">
-              <span class="clout-p-est" title="Estimated views on your reply">~${U.fmtNum(r.est)}<small>views</small></span>
+              <span class="clout-p-est" title="Estimated views on your reply">~${U.fmtNum(r.est)}<small>${U.fmtNum(r.est) === '1' ? 'view' : 'views'}</small></span>
               <button type="button" class="clout-p-dismiss" data-act="dismiss" aria-label="Not for me: hide this post and teach Reply Radar" title="Not for me">${ICON_CLOSE}</button>
             </span>
           </li>`;
         }).join('');
       }
       if (html !== this.lastHtml) {
+        // The list is rebuilt every 15 seconds: whoever is in it with the keyboard keeps their place.
+        const at = this.list.contains(document.activeElement) ? document.activeElement : null;
+        const li = at && at.closest('li[data-id]');
+        const index = li ? [...this.list.children].indexOf(li) : -1;
         this.list.innerHTML = html;
         this.lastHtml = html;
+        if (li) {
+          const rows = [...this.list.querySelectorAll('li[data-id]')];
+          const next = rows.find((r) => r.dataset.id === li.dataset.id) || rows[Math.min(index, rows.length - 1)];
+          const target = next && at.matches('button') ? next.querySelector('button') : next;
+          if (target) target.focus({ preventScroll: true });
+        }
       }
       const W = (meta.models && meta.models.weights) || {};
-      this.foot.textContent = W.n
-        ? `${meta.tracked} posts seen · calibrated on ${W.n} of your replies`
-        : `${meta.tracked} posts seen · calibrates once your replies are 12h old`;
+      const notes = [U.countOf(meta.tracked, 'post', 'posts') + ' seen'];
+      notes.push(W.n ? `calibrated on ${W.n} of your replies` : 'calibrates once your replies are 12h old');
+      if (meta.note) notes.push(meta.note);
+      this.foot.textContent = notes.join(' · ');
       this.clampIntoView(); // the new content may have made the panel taller
     },
   };
@@ -480,7 +596,7 @@
 
     show(onStop) {
       syncTheme();
-      document.getElementById('clout-catchup')?.remove();
+      document.getElementById('clout-catchup')?.remove(); // an old instance's too (see tooltip.ensure)
       const el = document.createElement('section');
       el.id = 'clout-catchup';
       el.setAttribute('role', 'status');
@@ -529,7 +645,7 @@
     },
 
     hide() {
-      this.el?.remove();
+      document.getElementById('clout-catchup')?.remove();
       this.el = null;
       this.text = null;
     },
@@ -540,7 +656,9 @@
   // (snapshot.js), to paste into a message to someone who doesn't use X.
 
   const COPY_DONE_MS = 1600;
+  const COPY_SLOW_MS = 700; // a copy still running after this says so
   const TOAST_MS = 2600;
+  const TOAST_LONG_MS = 6000; // one to act on, or with something the user should know
 
   /** The post's own action bar (Reply, Repost, Like, …). A quoted post inside it has none. */
   function actionBar(article) {
@@ -554,6 +672,7 @@
     const old = article.querySelector('.clout-copy');
     if (old && old.parentElement === bar) return;
     if (old) old.remove(); // X re-rendered the bar without it
+    if (!document.documentElement.dataset.cloutTheme) syncTheme();
     const wrap = document.createElement('div');
     wrap.className = 'clout-copy';
     wrap.innerHTML = `<button type="button" class="clout-copy-btn" aria-label="Copy this post as an image" title="Copy as image">${ICON_CAMERA}${ICON_CHECK}</button>`;
@@ -567,7 +686,8 @@
   const toast = {
     el: null,
     timer: 0,
-    show(msg) {
+    /** action: { label, onClick }, a button such as Undo. */
+    show(msg, { ms = TOAST_MS, action = null } = {}) {
       syncTheme();
       if (!this.el || !this.el.isConnected) {
         document.getElementById('clout-toast')?.remove(); // an old instance's (see tooltip.ensure)
@@ -577,11 +697,34 @@
         document.body.appendChild(this.el);
       }
       this.el.textContent = msg;
+      this.el.classList.toggle('acts', !!action);
+      if (action) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'clout-c-btn';
+        btn.textContent = action.label;
+        btn.addEventListener('click', () => { this.hide(); action.onClick(); });
+        this.el.appendChild(btn);
+      }
       this.el.classList.add('show');
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.el && this.el.classList.remove('show'), TOAST_MS);
+      this.timer = setTimeout(() => this.hide(), action ? Math.max(ms, TOAST_LONG_MS) : ms);
+    },
+    hide() {
+      clearTimeout(this.timer);
+      if (this.el) this.el.classList.remove('show');
     },
   };
+
+  let copying = 0; // counts copies, so an older one doesn't announce itself over a newer one
+
+  /** What the toast says about a finished copy, including what the picture lacks. */
+  function copyMessage({ how, missing, cutOff }) {
+    const did = how === 'copied' ? 'Post copied as an image.' : "The browser didn't allow the clipboard, so the image was downloaded.";
+    if (missing) return `${did} ${missing === 1 ? "One picture in it couldn't be loaded and is" : `${missing} pictures in it couldn't be loaded and are`} blank.`;
+    if (cutOff) return `${did} It stops at “Show more”: open the post to copy all of its text.`;
+    return how === 'copied' ? `${did} Paste it into a message.` : did;
+  }
 
   async function copyPost(btn) {
     const article = btn.closest('article');
@@ -590,18 +733,21 @@
     const fileName = ident ? `x-post-${ident.handle}-${ident.id}.png` : 'x-post.png';
     // Started before anything is awaited: the clipboard only accepts it while the click is fresh.
     const copied = NS.snapshot.copy(article, { fileName });
+    const mine = ++copying;
     btn.setAttribute('aria-busy', 'true');
+    // The first copy on a page loads X's fonts and the post's pictures: say it is under way, so nobody clicks again.
+    const slow = setTimeout(() => { if (mine === copying) toast.show('Making the picture…', { ms: 30000 }); }, COPY_SLOW_MS);
     try {
-      const how = await copied;
+      const done = await copied;
+      if (done.how === 'replaced') return; // another post was copied meanwhile; that copy reports for itself
       btn.classList.add('done');
       setTimeout(() => btn.classList.remove('done'), COPY_DONE_MS);
-      toast.show(how === 'copied'
-        ? 'Post copied as an image. Paste it into a message.'
-        : "The browser didn't allow the clipboard, so the image was downloaded.");
+      toast.show(copyMessage(done), { ms: done.missing || done.cutOff ? TOAST_LONG_MS : TOAST_MS });
     } catch (err) {
       console.debug('[Reply Radar] copy as image failed', err);
-      toast.show("Couldn't make an image of this post. Try again once it has loaded.");
+      if (mine === copying) toast.show("Couldn't make an image of this post. Try again once it has loaded.", { ms: TOAST_LONG_MS });
     } finally {
+      clearTimeout(slow);
       btn.removeAttribute('aria-busy');
     }
   }
@@ -623,7 +769,7 @@
 
   // tooltip is exported for tests/harness.html, which uses it to pin a badge's details.
   NS.ui = {
-    decorate, removeAll, flash, panel, tooltip, catchup, installTooltipHandlers, setHandlers,
-    addCopyButton, removeCopyButtons, installCopyHandlers,
+    decorate, undecorate, removeAll, flash, panel, tooltip, catchup, installTooltipHandlers, setHandlers,
+    addCopyButton, removeCopyButtons, installCopyHandlers, watchTheme, dropTheme,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

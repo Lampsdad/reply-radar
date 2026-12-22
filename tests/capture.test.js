@@ -11,7 +11,7 @@ const base = Date.UTC(2026, 9, 24, 12);
 const LINK_KEY = 'a1b2c3d4e5f6a7b8c9d0e1f2';
 
 // trusted: an import or catch-up link carries the one-time key the extension saved before opening it.
-async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/home', hash = '', settings = {}, trusted = true } = {}) {
+async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/home', hash = '', settings = {}, trusted = true, account = null, viewer = null } = {}) {
   if (trusted && hash.startsWith('#rr-')) hash += '&k=' + LINK_KEY;
   let now = base;
   const listeners = {};
@@ -22,21 +22,28 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   let timerId = 0;
   const writes = [];
   const flushed = [];
-  const page = { followers: null };
-  const catchupUi = { shown: 0, messages: [], finished: null, hidden: 0, scrolls: 0, stop: null, asked: null, replaced: null };
+  const page = { followers: null, account, viewer, overlay: false, articles: [] };
+  const panelUi = { applied: [], updates: [], unmounted: 0 };
+  const badges = [];
+  const catchupUi = { shown: 0, stoppedMoving: 0, messages: [], finished: null, hidden: 0, scrolls: 0, stop: null, asked: null, replaced: null };
+  const { profile } = initial;
+  // Setup is over unless a test is about it ({ onboarding: null } is a fresh install).
+  const onboarding = 'onboarding' in initial ? initial.onboarding : { done: true, how: 'skipped', at: base - 864e5 };
+  const db = { settings: { myHandle: 'DemoUser', ...settings }, linkKey: { k: LINK_KEY, at: base }, ...(profile && { profile }), ...(onboarding && { onboarding }) };
   const RealDate = Date;
   class FakeDate extends RealDate { static now() { return now; } }
   const c = vm.createContext({ console, Date: FakeDate, setInterval() {}, crypto: globalThis.crypto,
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
     location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { observe() {} },
     history: { state: null, replaceState(_s, _t, url) { catchupUi.url = url; } },
-    window: { scrollTo() { catchupUi.scrolls++; } },
+    window: { scrollTo() { catchupUi.scrolls++; }, stop() { catchupUi.stoppedMoving++; } },
     document: { body: {}, documentElement: { scrollHeight: 5000 }, hidden: false,
-      addEventListener(n, fn) { listeners[n] = fn; }, dispatchEvent() {}, querySelectorAll() { return []; } },
+      addEventListener(n, fn) { listeners[n] = fn; }, dispatchEvent() {},
+      querySelectorAll(sel) { return sel.startsWith('article') ? page.articles : []; } },
     CustomEvent: class {}, [namespace]: { runtime: { id: 'test' }, storage: {
       local: {
-        async get() { return { settings: { myHandle: 'DemoUser', ...settings }, linkKey: { k: LINK_KEY, at: base } }; },
-        async set(obj) { writes.push(structuredClone(obj)); },
+        async get() { return structuredClone(db); },
+        async set(obj) { Object.assign(db, structuredClone(obj)); writes.push(structuredClone(obj)); },
         async remove(key) { writes.push({ removed: key }); },
       },
       onChanged: { addListener(fn) { onChanged = fn; } },
@@ -54,23 +61,33 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
       mutate(k, fn) { fn(data[k]); }, flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, applyChanges() {} };
     return store;
   } };
-  c.Clout.dom = { profileFollowers: () => page.followers, accountHandle: () => page.account || null };
+  // An "article" here is { id, handle, ad }: what the real dom.js would read off it.
+  c.Clout.dom = { profileFollowers: () => page.followers, accountHandle: () => page.account, pageViewer: () => page.viewer,
+    overlayOpen: () => page.overlay, isPromoted: (a) => !!a.ad, tweetIdentity: (a) => (a.id ? { id: a.id, handle: a.handle } : null),
+    readMetrics: () => ({}), fromArticle: () => null };
   const noop = () => {};
-  c.Clout.ui = { setHandlers(h) { handlers = h; }, installTooltipHandlers: noop, decorate: noop, removeAll: noop,
+  c.Clout.ui = { setHandlers(h) { handlers = h; }, installTooltipHandlers: noop, watchTheme: noop, dropTheme: noop,
+    decorate(article, rec, res) { badges.push({ id: rec.id, excluded: res.excluded, article }); }, undecorate: noop, removeAll: noop,
     installCopyHandlers: noop, addCopyButton: noop, removeCopyButtons: noop,
-    panel: { mount: noop, apply: noop, update: noop },
+    panel: {
+      apply(S, { hidden = false } = {}) { panelUi.applied.push({ show: S.showPanel, hidden }); },
+      update(items, meta) { panelUi.updates.push({ ids: items.map((x) => x.t.id), ...meta }); },
+    },
     catchup: {
-      show(onStop) { catchupUi.shown++; catchupUi.stop = onStop; },
+      el: null,
+      show(onStop) { this.el = {}; catchupUi.shown++; catchupUi.stop = onStop; },
       update(msg) { catchupUi.messages.push(msg); },
       finish(msg) { catchupUi.finished = msg; },
-      ask(msg, buttons) { catchupUi.asked = { msg, buttons }; },
-      hide() { catchupUi.hidden++; },
+      ask(msg, buttons) { this.el = {}; catchupUi.asked = { msg, buttons }; },
+      hide() { this.el = null; catchupUi.hidden++; },
     } };
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/content/main.js'), 'utf8'), c);
   const settle = () => new Promise(setImmediate);
   await settle();
   return {
-    data: store.data, writes, flushed, page, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
+    data: store.data, db, writes, flushed, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
+    event(name) { listeners[name](); },
+    settle,
     setNow(t) { now = t; },
     ingest(tweets, op = 'UserTweets') {
       listeners['clout:payload']({ detail: op + '\0' + JSON.stringify(F.timeline(tweets.map((t) => F.entry(t)))) });
@@ -98,7 +115,7 @@ const other = F.user({ id: '2', handle: 'writer', followers: 20000 });
 
 for (const namespace of ['chrome', 'browser']) {
   const test = (name, fn) => nodeTest(`${namespace}: ${name}`, fn);
-  const browser = (initial) => makeBrowser(initial, namespace);
+  const browser = (initial, opts) => makeBrowser(initial, namespace, opts);
 
   test('bridge captures originals, quotes, self threads and replies without counting repost wrappers', async () => {
     const b = await browser();
@@ -347,7 +364,7 @@ for (const namespace of ['chrome', 'browser']) {
   });
 
   test('the Posts tab pass reads your standalone posts and reports both passes', async () => {
-    const b = await makeBrowser({}, namespace, { pathname: '/DemoUser', hash: '#rr-catchup=30&after=8.8' });
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser', hash: '#rr-catchup=30&after=8.8' });
     assert.equal(b.catchup.shown, 1);
     assert.equal(b.catchup.url, '/DemoUser');
     const day = 86400000;
@@ -357,9 +374,9 @@ for (const namespace of ['chrome', 'browser']) {
     b.runOnce();
     b.ingest(posts(40, 3, 100), 'UserTweets');
     b.runOnce();
-    assert.match(b.catchup.finished, /^Done: 8 replies and 6 posts, back to .*\. 8 reply scores rebuilt\. Reached 30 days back\.$/);
+    assert.match(b.catchup.finished, /^Done: read 8 replies and 6 posts, back to about .*\. 8 reply scores rebuilt\. That covers the past 30 days\.$/);
     assert.equal(Object.values(b.data.postLog).filter((e) => e.kind === 'post').length, 6);
-    const saved = b.writes.find((w) => w.onboarding);
+    const saved = b.writes.findLast((w) => w.onboarding);
     assert.deepEqual([saved.onboarding.done, saved.onboarding.how], [true, 'imported']);
   });
 
@@ -367,30 +384,62 @@ for (const namespace of ['chrome', 'browser']) {
     const b = await makeBrowser({}, namespace, { pathname: '/DemoUser/with_replies', hash: '#rr-catchup=30' });
     b.catchup.stop();
     await new Promise((r) => setImmediate(r));
-    assert.match(b.catchup.finished, /^Done: 0 replies\. Stopped\.$/);
+    assert.match(b.catchup.finished, /^Stopped\. Read 0 replies\.$/);
     assert.equal(b.catchup.replaced, null);
   });
 
   test('a catch-up ends when X has nothing older, and only runs on your own profile', async () => {
     const b = await makeBrowser({}, namespace, { pathname: '/DemoUser', hash: '#rr-catchup' });
     for (let i = 0; i < 12 && !b.catchup.finished; i++) b.runOnce();
-    assert.match(b.catchup.finished, /X has nothing older to show/);
+    assert.match(b.catchup.finished, /X showed no replies or posts of yours/);
+    const some = await makeBrowser({}, namespace, { pathname: '/DemoUser', hash: '#rr-catchup' });
+    some.ingest([F.tweet({ id: F.idAt(base - 3600e3), author: me, views: 10 })]);
+    for (let i = 0; i < 12 && !some.catchup.finished; i++) some.runOnce();
+    assert.match(some.catchup.finished, /^Done: read 1 post, back to about .*\. X has nothing older to show\.$/);
     const other = await makeBrowser({}, namespace, { pathname: '/writer/with_replies', hash: '#rr-catchup=30' });
     assert.equal(other.catchup.shown, 0);
     const plain = await makeBrowser({}, namespace, { pathname: '/DemoUser/with_replies' });
     assert.equal(plain.catchup.shown, 0);
   });
 
-  test('the first run asks to import before showing anything, and "Not now" remembers the answer', async () => {
-    const b = await browser();
+  test('the first run asks to import before showing anything, and "Skip for now" remembers the answer', async () => {
+    const b = await browser({ onboarding: null });
     assert.ok(b.catchup.asked, 'the welcome prompt shows');
-    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Not now"]');
+    assert.match(b.catchup.asked.msg, /reads the posts, profiles and notifications X shows you.*stays in this browser/);
+    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Skip for now"]');
     b.catchup.asked.buttons[1].onClick();
     const saved = b.writes.find((w) => w.onboarding);
     assert.deepEqual([saved.onboarding.done, saved.onboarding.how], [true, 'skipped']);
     // An install that already has data (updated from an older version) is never asked.
-    const old = await browser({ replyLog: { 1: { id: '1', createdAt: base } } });
+    const old = await browser({ onboarding: null, replyLog: { 1: { id: '1', createdAt: base } } });
     assert.equal(old.catchup.asked, null);
+  });
+
+  test('nothing is read or kept until the welcome prompt is answered, then what is on screen counts', async () => {
+    const viewer = { id: '1', handle: 'DemoUser', name: 'Demo', avatar: null, followers: 59, verified: true, hasVerification: true };
+    for (const elsewhere of [false, true]) { // answered here, or on the insights page
+      const b = await makeBrowser({ onboarding: null }, namespace, { viewer, settings: { myHandle: '' } });
+      b.page.account = 'DemoUser';
+      const theirs = F.tweet({ id: F.idAt(base - 3600e3), author: other, views: 900 });
+      const mine = F.tweet({ id: F.idAt(base - 1800e3), author: me, views: 40, inReplyTo: { id: theirs.rest_id, userId: '2', handle: 'writer' }, conversationId: theirs.rest_id });
+      b.ingest([theirs, mine], 'HomeTimeline');
+      b.runTimers();
+      await b.settle();
+      assert.deepEqual(b.writes, []);
+      for (const key of ['replyLog', 'postLog', 'authorStats', 'curveTracks', 'threadObs']) assert.equal(Object.keys(b.data[key]).length, 0, key);
+      if (elsewhere) b.changed({ onboarding: { newValue: { done: true, how: 'skipped', at: base } } });
+      else b.catchup.asked.buttons[1].onClick();
+      b.runTimers();
+      await b.settle();
+      assert.equal(Object.keys(b.data.replyLog).join(), mine.rest_id);
+      assert.equal(Object.keys(b.data.authorStats).join(), 'writer');
+    }
+  });
+
+  test('a link from elsewhere cannot start anything before setup: the welcome prompt shows instead', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser', hash: '#rr-import=180', trusted: false });
+    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Skip for now"]');
+    assert.equal(b.catchup.shown, 0);
   });
 
   test('import finds the account logged in, saves it as your handle and opens its Replies tab', async () => {
@@ -442,10 +491,179 @@ for (const namespace of ['chrome', 'browser']) {
   });
 
   test('a finished catch-up completes the first-run import', async () => {
-    const b = await makeBrowser({}, namespace, { pathname: '/DemoUser', hash: '#rr-catchup=30' });
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser', hash: '#rr-catchup=30' });
     for (let i = 0; i < 12 && !b.catchup.finished; i++) b.runOnce();
-    const saved = b.writes.find((w) => w.onboarding);
+    const saved = b.writes.findLast((w) => w.onboarding);
     assert.deepEqual([saved.onboarding.done, saved.onboarding.how], [true, 'imported']);
+  });
+
+  test('a catch-up counts the page it opened with, and thread parts as neither replies nor posts', async () => {
+    const b = await makeBrowser({}, namespace, { pathname: '/DemoUser', hash: '#rr-catchup=30' });
+    const root = F.tweet({ id: F.idAt(base - 3600e3), author: me, views: 10 });
+    const part = F.tweet({ id: F.idAt(base - 3500e3), author: me, inReplyTo: { id: root.rest_id, userId: '1', handle: 'DemoUser' }, conversationId: root.rest_id });
+    b.ingest([root, part, F.tweet({ id: F.idAt(base - 7200e3), author: me, views: 10 })]); // before the first step
+    for (let i = 0; i < 12 && !b.catchup.finished; i++) b.runOnce();
+    assert.match(b.catchup.finished, /^Done: read 2 posts, /);
+  });
+
+  test('Stop also works between the Replies tab and the Posts tab', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser/with_replies', hash: '#rr-catchup=30' });
+    for (let i = 0; i < 12 && !/^Replies done/.test(b.catchup.messages.at(-1)); i++) b.runOnce();
+    assert.match(b.catchup.messages.at(-1), /^Replies done/);
+    b.catchup.stop();
+    await b.settle();
+    assert.equal(b.catchup.replaced, null, 'the tab stays here');
+    assert.equal(b.catchup.stoppedMoving, 1);
+    assert.match(b.catchup.finished, /^Stopped\./);
+    assert.equal(b.db.onboarding.done, true);
+  });
+
+  test('Stop during an import keeps it from opening your Replies tab', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { hash: '#rr-import=180' });
+    await b.settle();
+    b.catchup.stop();
+    b.page.account = 'buddy_1';
+    for (let i = 0; i < 3; i++) { b.runOnce(); await b.settle(); }
+    assert.equal(b.catchup.replaced, null);
+    assert.match(b.catchup.finished, /^Import stopped/);
+    assert.deepEqual([b.db.onboarding.done, b.db.onboarding.how], [true, 'skipped']);
+  });
+
+  test('while another tab runs the first import, this one neither asks nor draws', async () => {
+    const running = { done: false, how: 'importing', at: base - 60000 };
+    const b = await browser({ onboarding: running, replyLog: { 1: { id: '1', createdAt: base } } });
+    b.page.articles = [{ id: F.idAt(base - 60000), handle: 'writer' }];
+    b.runTimers();
+    assert.equal(b.catchup.asked, null);
+    assert.deepEqual(b.badges, []);
+    assert.equal(b.panel.applied.at(-1).hidden, true);
+    // Its tab was closed: nothing renews the import, so this one starts drawing.
+    b.setNow(base + 10 * 60000);
+    b.changed({ profile: { newValue: { handleL: 'demouser' } } });
+    b.runTimers();
+    assert.equal(b.panel.applied.at(-1).hidden, false);
+  });
+
+  test('skipping setup in the popup or on the insights page also finds your handle', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { settings: { myHandle: '' } });
+    b.page.account = 'new_person';
+    b.runTimers();
+    await b.settle();
+    assert.ok(!b.writes.some((w) => w.settings), 'not while the welcome prompt is open');
+    b.changed({ onboarding: { newValue: { done: true, how: 'skipped', at: base } } });
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.db.settings.myHandle, 'new_person');
+  });
+
+  test('your follower count and Premium status come with the page, before X sends anything of yours', async () => {
+    const viewer = { id: '1', handle: 'DemoUser', name: 'Demo', avatar: null, followers: 59, verified: true, hasVerification: true };
+    const b = await browser({ replyLog: { 5: { id: '5', createdAt: base, parentId: '4' } }, followerLog: [[base - 864e5, 50]] }, { viewer });
+    b.runTimers();
+    await b.settle();
+    assert.deepEqual([b.db.profile.followers, b.db.profile.premium, b.db.profile.id], [59, true, '1']);
+    assert.equal(JSON.stringify(b.data.followerLog), JSON.stringify([[base - 864e5, 50, '1'], [base, 59, '1']]));
+    assert.equal(b.data.replyLog[5].by, '1', 'entries from before accounts were told apart are this account\'s');
+    // A newer count from X's own responses is not undone by the page's older one.
+    b.ingest([F.tweet({ id: F.idAt(base), author: F.user({ id: '1', handle: 'DemoUser', followers: 61 }) })]);
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.db.profile.followers, 61);
+  });
+
+  test('logged in with another account, it asks which one to log and keeps their numbers apart', async () => {
+    const mineOld = { 5: { id: '5', by: '1', createdAt: base - 864e5, parentId: '4', metrics: { views: 10, observedAt: base } } };
+    const viewer = { id: '77', handle: 'Second_Acct', name: 'B', avatar: null, followers: 12, verified: false, hasVerification: true };
+    const make = () => browser({ replyLog: structuredClone(mineOld), profile: { handleL: 'demouser', handle: 'DemoUser', id: '1', followers: 800 } },
+      { account: 'Second_Acct', viewer });
+    const b = await make();
+    b.runTimers();
+    assert.match(b.catchup.asked.msg, /logged in to X as @Second_Acct.*@DemoUser/);
+    assert.deepEqual([...b.catchup.asked.buttons].map((x) => x.label), ['Switch to @Second_Acct', 'Keep @DemoUser']);
+    b.catchup.asked.buttons[0].onClick();
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.db.settings.myHandle, 'Second_Acct');
+    assert.deepEqual([b.db.profile.id, b.db.profile.followers], ['77', 12]);
+    const theirs = F.user({ id: '77', handle: 'Second_Acct', followers: 12 });
+    const parent = F.tweet({ id: F.idAt(base - 60000), author: other, views: 900 });
+    const reply = F.tweet({ id: F.idAt(base), author: theirs, inReplyTo: { id: parent.rest_id, userId: '2', handle: 'writer' }, conversationId: parent.rest_id });
+    b.ingest([parent, reply], 'CreateTweet');
+    assert.equal(b.data.replyLog[reply.rest_id].by, '77');
+    assert.equal(b.data.replyLog[5].by, '1');
+    assert.deepEqual(Object.keys(b.learn.forAccount(b.data, '77').replyLog), [reply.rest_id]);
+
+    const keep = await make();
+    keep.runTimers();
+    keep.catchup.asked.buttons[1].onClick();
+    await keep.settle();
+    assert.deepEqual([keep.db.settings.myHandle, keep.db.settings.otherAccounts.join()], ['DemoUser', 'Second_Acct']);
+    keep.catchup.asked = null;
+    keep.runTimers();
+    assert.equal(keep.catchup.asked, null, 'asked once');
+    keep.page.articles = [{ id: F.idAt(base - 60000), handle: 'writer' }];
+    keep.runTimers();
+    assert.equal(keep.panel.updates.at(-1).note, 'logging @DemoUser only');
+  });
+
+  test('a new handle on the same account is followed without asking', async () => {
+    const viewer = { id: '1', handle: 'DemoRenamed', name: 'Demo', avatar: null, followers: 801, verified: false, hasVerification: true };
+    const b = await browser({ replyLog: { 5: { id: '5', by: '1', createdAt: base } }, profile: { handleL: 'demouser', handle: 'DemoUser', id: '1', followers: 800 } },
+      { account: 'DemoRenamed', viewer });
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.catchup.asked, null);
+    assert.deepEqual([b.db.settings.myHandle, b.db.profile.handleL, b.db.profile.id], ['DemoRenamed', 'demorenamed', '1']);
+  });
+
+  test('Favorite and Ignore switch off again, and an author is on one list only', async () => {
+    const b = await browser({ replyLog: { 1: { id: '1', createdAt: base } } });
+    const t = F.tweet({ id: F.idAt(base - 60000), author: other, views: 900 });
+    b.ingest([t], 'HomeTimeline');
+    const lists = async (action) => {
+      b.feedback(t.rest_id, action);
+      for (let i = 0; i < 4; i++) await b.settle();
+      return [b.db.settings.favoriteAuthors.join(), b.db.settings.ignoredAuthors.join()];
+    };
+    assert.deepEqual(await lists('favorite'), ['writer', '']);
+    assert.deepEqual(await lists('ignore'), ['', 'writer']);
+    assert.deepEqual(await lists('ignore'), ['', '']);
+    assert.deepEqual(await lists('favorite'), ['writer', '']);
+    assert.deepEqual(await lists('favorite'), ['', '']);
+  });
+
+  test('the panel ranks only posts that were on the page, and steps aside for X\'s photo viewer', async () => {
+    const b = await browser({ replyLog: { 1: { id: '1', createdAt: base } } });
+    const [shown, sent] = [1, 2].map((i) => F.tweet({ id: F.idAt(base - 60000, i), author: other, views: 900 }));
+    b.ingest([shown, sent], 'TweetDetail');
+    b.page.articles = [{ id: shown.rest_id, handle: 'writer' }];
+    b.runTimers();
+    assert.deepEqual([b.panel.updates.at(-1).ids.join(), b.panel.updates.at(-1).candidates, b.panel.updates.at(-1).tracked], [shown.rest_id, 1, 1]);
+    b.page.overlay = true;
+    b.ingest([shown], 'TweetDetail');
+    b.runTimers();
+    assert.equal(b.panel.applied.at(-1).hidden, true);
+    b.page.overlay = false;
+    b.event('visibilitychange');
+    assert.equal(b.panel.applied.at(-1).hidden, false);
+  });
+
+  test('an ad without a link to its post is marked as an ad', async () => {
+    const b = await browser({ replyLog: { 1: { id: '1', createdAt: base } } });
+    b.page.articles = [{ ad: true }, {}];
+    b.runTimers();
+    assert.deepEqual([...new Set(b.badges.map((x) => x.excluded))], ['promoted']);
+    assert.ok(b.badges.every((x) => x.article.ad));
+  });
+
+  test('logged text shows links as X does', async () => {
+    const b = await browser();
+    const t = F.tweet({ id: F.idAt(base), author: me, text: 'Read https://t.co/abc' });
+    t.legacy.entities.urls = [{ url: 'https://t.co/abc', display_url: 'example.com/post', expanded_url: 'https://example.com/post' }];
+    b.ingest([t]);
+    assert.equal(b.data.postLog[t.rest_id].text, 'Read example.com/post');
+    assert.equal(b.data.postLog[t.rest_id].urlCount, 1);
+    assert.equal(b.data.postLog[t.rest_id].by, '1');
   });
 
   test('two tabs whose profile pages show different follower counts stop rewriting each other', async () => {

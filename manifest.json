@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Reply Radar for X",
   "short_name": "Reply Radar",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "browser_specific_settings": {
     "gecko": {
       "id": "reply-radar@clout-extension.local",
