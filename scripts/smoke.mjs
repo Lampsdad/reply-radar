@@ -71,7 +71,7 @@ const firefox = spawn(process.env.FIREFOX || 'firefox',
 let ws;
 
 async function connect() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 120; i++) {
     try {
       const sock = new WebSocket(`ws://127.0.0.1:${PORT}/session`);
       await new Promise((res, rej) => { sock.onopen = res; sock.onerror = rej; });
@@ -106,7 +106,8 @@ async function main() {
   check('installs from the release ZIP', installed.extension === ADDON_ID, installed.extension);
 
   let tree;
-  for (let i = 0; i < 20; i++) {
+  // Firefox holds back an extension's background script until its own start-up is over: seconds on a busy machine.
+  for (let i = 0; i < 80; i++) {
     await sleep(500);
     tree = await send('browsingContext.getTree', {});
     if (tree.contexts.some((c) => c.url.startsWith(BASE) && c.url.endsWith('#welcome'))) break;
@@ -148,7 +149,7 @@ async function main() {
 
   await go(`${BASE}src/options/options.html#welcome`);
   const skipped = await run(`(async () => {
-    const b = [...document.querySelectorAll('button')].find((e) => /skip for now/i.test(e.textContent));
+    const b = [...document.querySelectorAll('button')].find((e) => /start without importing/i.test(e.textContent));
     if (!b) return 'no Start without importing button';
     b.click();
     await new Promise((r) => setTimeout(r, 800));
