@@ -25,6 +25,7 @@
   let profile;
   let onboarding; // { done, how, at } once the first-run import was made or skipped
   let data;
+  let logged; // the reply and post logs with all your accounts: whether setup is over doesn't depend on the one in use
   let models;
 
   async function loadAll() {
@@ -35,6 +36,7 @@
     data = {};
     for (const k of DATA_KEYS) data[k] = d[k];
     data.replyLog = data.replyLog || {};
+    logged = { replyLog: data.replyLog, postLog: data.postLog };
     // Replies and posts of your other accounts are stored too; everything here is about the one in Settings.
     data = Learn.forAccount(data, Settings.effectiveMe(S, profile).id);
     models = Learn.fitAll(data, S);
@@ -538,7 +540,7 @@
           <span>Your own posts</span><b>${f2(F.ownPerK)}</b>
           <span>Baseline growth</span><b>${F.baselinePerDay == null ? '–' : F.baselinePerDay.toFixed(1) + ' a day'}</b>
         </div>
-        ${boost ? `<div class="buttons"><button type="button" class="btn small" id="apply-boost" data-boost="${boost.toFixed(1)}">Set ${boostKey === 'topicBoost' ? 'AI and research' : 'niche'} boost to ${fmtX(boost)}</button></div>
+        ${boost > 1.05 ? `<div class="buttons"><button type="button" class="btn small" id="apply-boost" data-boost="${boost.toFixed(1)}">Set ${boostKey === 'topicBoost' ? 'AI and research' : 'niche'} boost to ${fmtX(boost)}</button></div>
           <p class="note">On-niche views convert ${fmtX(boost)} better.</p>` : ''}
         <p class="note">Estimated from ${F.intervals} stretches of your follower history. It's noisy, so read it as a direction rather than an exact rate.</p>`;
     } else {
@@ -674,7 +676,7 @@
   // An import that began and neither finished nor was stopped: its tab was closed or left.
   const importCut = () => !!(onboarding && !onboarding.done && onboarding.how === 'importing' && !Settings.importing(onboarding));
   function renderWelcome() {
-    const show = Settings.onboardingPending(onboarding, data);
+    const show = Settings.onboardingPending(onboarding, logged);
     $('#welcome').hidden = !show;
     setTitle();
     const going = show && (Settings.importing(onboarding) || (opening() && !importCut() && !loginNeeded()));
@@ -832,7 +834,7 @@
     if (!confirm(`Replace what Reply Radar has stored here with this backup?\n\n${list.join('\n')}${notes.length ? '\n\n' + notes.join('\n') : ''}`)) return;
     const out = {};
     for (const k of keys) out[k] = cleaned[k].value;
-    if (Settings.onboardingPending(onboarding, data) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
+    if (Settings.onboardingPending(onboarding, logged) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
     await ext.storage.local.set(out);
     await reloadAll();
     toast('Backup restored');

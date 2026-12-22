@@ -155,6 +155,7 @@ test('muted keywords and foreign languages are penalised', () => {
 
 test('language and handle settings are cleaned up', () => {
   assert.deepEqual(settings.normalize({ languages: 'en es' }).languages, ['en', 'es']);
+  assert.deepEqual(settings.normalize({ languages: ['fil', 'nb-NO', 'iw'] }).languages, ['tl', 'no', 'he'], 'the codes X uses');
   assert.deepEqual(settings.normalize({ languages: ['en-US', 'EN', 'pt_BR', 'english', '!!'] }).languages, ['en', 'pt']);
   assert.equal(settings.normalize({ myHandle: 'https://x.com/home' }).myHandle, '');
   assert.deepEqual(settings.normalize({ myHandle: 'DemoUser', otherAccounts: ['demouser', 'Second'] }).otherAccounts, ['Second']);

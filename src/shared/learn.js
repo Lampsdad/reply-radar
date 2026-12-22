@@ -13,6 +13,7 @@
 
   const SETTLE_MS = 12 * 3600 * 1000;
   const MAX_LOG = 3000;
+  const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
 
   // 12h is three times the default 4h view-curve time constant, so by then a
   // reply has most of the views it will get.
@@ -51,16 +52,25 @@
 
   /**
    * The stored data with only one account's replies, posts and follower readings: what another of your
-   * accounts made (id: the X user id in use) is left out. Entries that name no account stay.
+   * accounts made (id: the X user id in use) is left out, and so are the answers authors gave to it.
+   * Entries that name no account stay.
    */
   function forAccount(data, id) {
-    const mine = (log) => {
-      if (!id || !Object.values(log || {}).some((e) => e && e.by && e.by !== id)) return log;
-      return Object.fromEntries(Object.entries(log).filter(([, e]) => !e || !e.by || e.by === id));
-    };
-    const readings = data.followerLog;
-    const followerLog = id && Array.isArray(readings) ? readings.filter((p) => !p || !p[2] || p[2] === id) : readings;
-    return { ...data, replyLog: mine(data.replyLog), postLog: mine(data.postLog), followerLog };
+    const others = (e) => !!(id && e && e.by && e.by !== id);
+    const without = (obj, drop) => (Object.entries(obj || {}).some(drop) ? Object.fromEntries(Object.entries(obj).filter((x) => !drop(x))) : obj);
+    const mine = (log) => without(log, ([, e]) => others(e));
+    const { replyLog = {}, postLog = {}, followerLog, authorStats, myPosts } = data;
+    const out = { ...data, replyLog: mine(data.replyLog), postLog: mine(data.postLog) };
+    if (Array.isArray(followerLog)) out.followerLog = followerLog.filter((p) => !p || !p[2] || !id || p[2] === id);
+    if (myPosts) out.myPosts = without(myPosts, ([post]) => hasOwn(postLog, post) && others(postLog[post]));
+    if (authorStats && out.replyLog !== data.replyLog) {
+      const theirs = (reply) => hasOwn(replyLog, reply) && others(replyLog[reply]);
+      out.authorStats = { ...authorStats };
+      for (const [handle, a] of Object.entries(authorStats)) {
+        if (a && Array.isArray(a.replyBacks) && a.replyBacks.some(theirs)) out.authorStats[handle] = { ...a, replyBacks: a.replyBacks.filter((r) => !theirs(r)) };
+      }
+    }
+    return out;
   }
 
   function weightRows(log, models, S, now) {
@@ -244,12 +254,20 @@
     return out;
   }
 
-  /** Keep the newest MAX_LOG replies. Mutates `log`. */
-  function pruneLog(log) {
-    const ids = Object.keys(log);
-    if (ids.length <= MAX_LOG) return log;
-    ids.sort((x, y) => (log[y].createdAt || 0) - (log[x].createdAt || 0));
-    for (const id of ids.slice(MAX_LOG)) delete log[id];
+  /** Keep the newest `max` entries of each account, so logging one never pushes out another's. Mutates `log`. */
+  function pruneLog(log, max = MAX_LOG) {
+    const all = Object.keys(log);
+    if (all.length <= max) return log;
+    const accounts = new Map();
+    for (const id of all) {
+      const by = (log[id] && log[id].by) || '';
+      if (!accounts.has(by)) accounts.set(by, []);
+      accounts.get(by).push(id);
+    }
+    const at = (id) => (log[id] && log[id].createdAt) || 0;
+    for (const ids of accounts.values()) {
+      if (ids.length > max) for (const id of ids.sort((x, y) => at(y) - at(x)).slice(max)) delete log[id];
+    }
     return log;
   }
 

@@ -2,7 +2,7 @@
 
 _Last updated: December 21, 2026_
 
-Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics. The welcome screen says what it reads and keeps, and nothing is stored or used until you answer it. (Until then, a few of the responses X sent to the open page wait in that tab's memory, so the posts on screen can be scored once you agree. They go away with the tab if you don't.)
+Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics. The welcome screen says what it reads and keeps, and nothing is stored or used until you answer it, apart from your browser's language and what you type on that screen. (Until then, a few of the responses X sent to the open page wait in that tab's memory, so the posts on screen can be scored once you agree. They go away with the tab if you don't.)
 
 ## What it reads
 

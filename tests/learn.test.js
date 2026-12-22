@@ -134,6 +134,14 @@ test('merging keeps the snapshot and the newest metrics; pruning is in place', (
   assert.equal(same, log);
   assert.equal(Object.keys(log).length, 3000);
   assert.ok(!('r0' in log) && 'r3009' in log);
+
+  // Each account has its own limit: a new one doesn't push out what the first one logged.
+  const two = {};
+  for (let i = 0; i < 8; i++) two['a' + i] = { id: 'a' + i, by: '1', createdAt: i };
+  for (let i = 0; i < 12; i++) two['b' + i] = { id: 'b' + i, by: '2', createdAt: 100 + i };
+  learn.pruneLog(two, 10);
+  assert.deepEqual([Object.keys(two).filter((k) => k[0] === 'a').length, Object.keys(two).filter((k) => k[0] === 'b').length], [8, 10]);
+  assert.ok(!('b0' in two) && 'b11' in two);
 });
 
 // Regression: a later sighting with the view count hidden used to win on
@@ -224,12 +232,15 @@ test('forAccount leaves out what another of your accounts wrote', () => {
   const data = {
     replyLog: { 1: { id: '1', by: '7' }, 2: { id: '2', by: '8' }, 3: { id: '3' } },
     postLog: { 4: { id: '4', by: '8' } },
-    authorStats: { someone: {} },
+    myPosts: { 4: { v: 1 }, 6: { v: 2 } },
+    authorStats: { someone: {}, writer: { n: 4, replyBacks: ['1', '2', '99'] } },
   };
   const mine = learn.forAccount(data, '7');
   assert.deepEqual(Object.keys(mine.replyLog), ['1', '3'], 'entries that name no account stay');
   assert.deepEqual(Object.keys(mine.postLog), []);
-  assert.equal(mine.authorStats, data.authorStats);
+  assert.deepEqual(Object.keys(mine.myPosts), ['6']);
+  assert.deepEqual(mine.authorStats, { someone: {}, writer: { n: 4, replyBacks: ['1', '99'] } }, 'answers to your other account do not count');
+  assert.deepEqual(data.authorStats.writer.replyBacks, ['1', '2', '99'], 'the stored data is untouched');
   assert.equal(learn.forAccount(data, null).replyLog, data.replyLog, 'account not known yet: everything');
   assert.equal(learn.forAccount({ replyLog: { 3: { id: '3' } } }, '7').postLog, undefined);
 });
