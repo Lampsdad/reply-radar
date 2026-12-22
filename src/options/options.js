@@ -645,7 +645,7 @@
       `${esc(whoText)}. Ranked toward accounts that answer their repliers and whose audience suits your size.${noTopic}`;
     if (!list.length) {
       $('#target-timelines').innerHTML = '';
-      $('#target-list').innerHTML = `<p class="empty">Browse X for a while (home feed, lists, searches). ${hasTopic
+      $('#target-list').innerHTML = `<p class="empty">None yet. The import reads your own replies and posts; these accounts are found while you browse X (home feed, lists, searches). ${hasTopic
         ? 'An author shows up here once you have seen 3 of their posts with at least half on your topic, or once they answer one of your replies.'
         : 'Add <a href="#niche">niche keywords</a> in Settings: an author shows up here once you have seen 3 of their posts with at least half about them, or once they answer one of your replies.'} Favorites always appear.</p>`;
       return;
