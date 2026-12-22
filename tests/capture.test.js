@@ -806,6 +806,18 @@ for (const namespace of ['chrome', 'browser']) {
     assert.equal(b.panel.applied.at(-1).hidden, false);
   });
 
+  test('the panel leaves out posts scored below the dimming threshold, and says so when none are left', async () => {
+    for (const [dimThreshold, listed] of [[0, 1], [100, 0]]) {
+      const b = await browser({ replyLog: { 1: { id: '1', createdAt: base } } }, { settings: { dimThreshold } });
+      const t = F.tweet({ id: F.idAt(base - 5 * 3600e3), author: other, views: 900, replies: 40 });
+      b.ingest([t], 'HomeTimeline');
+      b.page.articles = [{ id: t.rest_id, handle: 'writer' }];
+      b.runTimers();
+      const { ids, candidates, tracked } = b.panel.updates.at(-1);
+      assert.deepEqual([ids.length, candidates, tracked], [listed, listed, 1]);
+    }
+  });
+
   test('an ad without a link to its post is marked as an ad', async () => {
     const b = await browser({ replyLog: { 1: { id: '1', createdAt: base } } });
     b.page.articles = [{ ad: true }, {}];

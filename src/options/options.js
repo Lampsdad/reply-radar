@@ -486,7 +486,7 @@
     const relOn = S.useRelevance && rs.nPos >= 15 && rs.nNeg + 0.25 * rs.nBg >= 15;
 
     const on = [curveOn, fieldOn, weightsOn, relOn].filter(Boolean).length;
-    $('#learning-sub').innerHTML = `<b>${on} of 4</b> parts have learned from your data; the rest use defaults until there is enough. ` +
+    $('#learning-sub').innerHTML = `Learned from your data so far: <b>${on} of 4</b> parts. ${on < 4 ? 'The rest use defaults until there is enough. ' : ''}` +
       'Browsing X teaches view curves. Reply visibility also needs settled replies from your account to validate it.';
 
     const cards = [
@@ -560,7 +560,7 @@
           <p class="note">On-niche views convert ${fmtX(boost)} better.</p>` : ''}
         <p class="note">Estimated from ${F.intervals} stretches of your follower history. It's noisy, so read it as a direction rather than an exact rate.</p>`;
     } else {
-      $('#followers').innerHTML = `<p class="empty">Needs 8 stretches between two readings of your follower count, with 2,000 reply views gained during them; ${F.intervals || 0} and ${U.fmtNum(F.replyViews || 0)} so far.
+      $('#followers').innerHTML = `<p class="empty">Needs 8 stretches between two readings of your follower count, with 2,000 reply views gained during them. So far: ${U.countOf(F.intervals || 0, 'stretch', 'stretches')} and ${U.countOf(F.replyViews || 0, 'view', 'views')}.
         Reply Radar takes a reading, at most one every 2 hours, when you open X. Views from before the first one can't count.</p>`;
     }
   }
@@ -710,6 +710,7 @@
     $('#welcome-status').hidden = !status;
     if ($('#welcome-status').textContent !== status) $('#welcome-status').textContent = status;
   }
+  $('#welcome').addEventListener('click', (e) => { if (e.target.closest('.btn')) leaveField(); });
   $('#welcome-import').addEventListener('click', () => { importOpened = Date.now(); renderWelcome(); });
   $('#import-cut-ok').addEventListener('click', async () => {
     onboarding = { done: true, how: 'imported', at: Date.now() };

@@ -552,7 +552,8 @@
       this.count.textContent = meta.candidates ? `Top ${items.length} of ${meta.candidates}` : '';
       let html;
       if (!items.length) {
-        html = '<li class="clout-p-empty">Scroll your timeline, a list or a search to collect posts. The best ones to reply to show up here.</li>';
+        html = `<li class="clout-p-empty">${meta.tracked ? 'Nothing you have seen on this page so far is worth a reply right now. Keep scrolling: better posts show up here.'
+          : 'Scroll your timeline, a list or a search to collect posts. The best ones to reply to show up here.'}</li>`;
       } else {
         html = items.map(({ t, r, wildcard }) => {
           // CSS clamps the text to two lines; the 110-character cut just keeps the markup short.

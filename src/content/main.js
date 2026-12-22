@@ -865,7 +865,8 @@
       // X sends more posts than it shows (whole conversations, the next page): rank what you could have seen.
       if (!state.shown.has(t.id) || state.replied.has(t.id)) continue;
       const r = Scoring.scoreTweet(t, c);
-      if (!r.excluded && !r.muted) scored.push({ t, r });
+      // Below the score at which posts are dimmed, one isn't worth a reply, however short the list.
+      if (!r.excluded && !r.muted && r.score >= state.settings.dimThreshold) scored.push({ t, r });
     }
     // Small accounts saturate at 100 often; break ties by the value-weighted estimate the score is built from.
     const value = (r) => r.est * ((r.model && r.model.valueMult) || 1);
