@@ -25,7 +25,8 @@ function makeBrowser(namespace) {
   };
   let lockChain = Promise.resolve();
   const locks = {
-    request(name, fn) {
+    request(name, options, fn) {
+      if (options.steal) lockChain = Promise.resolve();
       const run = lockChain.then(() => fn());
       lockChain = run.catch(() => {});
       return run;
@@ -94,7 +95,7 @@ for (const namespace of ['chrome', 'browser']) {
   test("a lock manager that can't read the flush's promise (Firefox Xray) still saves every edit", async () => {
     const b = makeBrowser(namespace);
     // Firefox: the page's lock manager calls back, then rejects reading .then on our promise.
-    b.locks.request = (name, fn) => {
+    b.locks.request = (name, options, fn) => {
       fn();
       return Promise.reject(new Error('Permission denied to access property "then"'));
     };
@@ -106,6 +107,84 @@ for (const namespace of ['chrome', 'browser']) {
     await tab.flush(['counts']);
     await wait(30);
     assert.deepEqual(b.db.counts, { n: 2, ids: ['a1', 'a2'] });
+  });
+
+  test("Firefox: the page's lock manager gets a function and a promise it may use, and the lock is held", async () => {
+    const b = makeBrowser(namespace);
+    const pages = new WeakSet(); // what belongs to the page
+    class PagePromise extends Promise {}
+    const { request } = b.locks;
+    let refused = 0;
+    let holding = 0;
+    let most = 0;
+    b.locks.request = (name, options, fn) => request(name, options, async () => {
+      const kept = pages.has(fn) && fn();
+      if (!(kept instanceof PagePromise)) {
+        refused++;
+        throw new Error('Permission denied to access property "then"');
+      }
+      most = Math.max(most, ++holding);
+      await kept;
+      holding--;
+    });
+    globalThis.window = { wrappedJSObject: { Promise: PagePromise } };
+    globalThis.exportFunction = (fn) => {
+      const own = (...args) => fn(...args);
+      pages.add(own);
+      return own;
+    };
+    try {
+      const A = openTab(b);
+      const B = openTab(b);
+      await Promise.all([A.load(), B.load()]);
+      for (let i = 0; i < 5; i++) {
+        A.mutate('counts', inc('A' + i));
+        B.mutate('counts', inc('B' + i));
+        await Promise.all([A.flush(), B.flush()]);
+      }
+      await wait(30);
+      assert.deepEqual([b.db.counts.n, refused, holding, most], [10, 0, 0, 1]);
+    } finally {
+      delete globalThis.window;
+      delete globalThis.exportFunction;
+    }
+  });
+
+  test('a lock that is never let go is taken over', async () => {
+    const b = makeBrowser(namespace);
+    const real = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms, ...args) => real(fn, ms >= 2000 ? ms / 1000 : ms, ...args); // the long waits, shortened
+    try {
+      b.locks.request('reply-radar-store', {}, () => new Promise(() => {})); // a tab left from before an update
+      const tab = openTab(b);
+      await tab.load();
+      tab.mutate('counts', inc('a1'));
+      await tab.flush();
+      assert.deepEqual(b.db.counts, { n: 1, ids: ['a1'] });
+      // Not even stealing answers: saved without the lock.
+      b.locks.request = () => new Promise(() => {});
+      tab.mutate('counts', inc('a2'));
+      await tab.flush();
+      assert.deepEqual(b.db.counts.ids, ['a1', 'a2']);
+    } finally {
+      globalThis.setTimeout = real;
+    }
+  });
+
+  test('a dataset that takes long to save is saved less often', async () => {
+    const b = makeBrowser(namespace);
+    const tab = openTab(b);
+    await tab.load();
+    const real = globalThis.setTimeout;
+    const delays = [];
+    tab.mutate('counts', inc('a1'));
+    b.storage.set = async (obj) => { await wait(100); Object.assign(b.db, obj); };
+    await tab.flush();
+    globalThis.setTimeout = (fn, ms) => { delays.push(ms); return 0; };
+    try { tab.mutate('counts', inc('a2')); } finally { globalThis.setTimeout = real; }
+    assert.ok(delays[0] >= 6000 && delays[0] <= 120000, `next save in ${delays[0]} ms`);
+    await tab.flush(); // at once all the same when asked, or when the tab is hidden
+    assert.deepEqual(b.db.counts.ids, ['a1', 'a2']);
   });
 
   test('a lock request that throws runs the flush unlocked', async () => {
