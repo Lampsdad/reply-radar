@@ -82,18 +82,26 @@
     }
     if (!langNames) {
       langNames = new Map([['mandarin', 'zh'], ['cantonese', 'zh'], ['farsi', 'fa'], ['filipino', 'tl'], ['tagalog', 'tl']]);
-      for (const code of LANG_CODES) {
-        langNames.set(code, code);
-        for (const locale of ['en', code]) {
-          try {
-            const name = new Intl.DisplayNames([locale], { type: 'language' }).of(code);
-            if (name) langNames.set(name.toLowerCase(), code);
-          } catch (_) { /* a browser without that name */ }
-        }
-      }
+      for (const code of LANG_CODES) langNames.set(code, code);
+      const learn = (locale, codes) => {
+        try {
+          const names = new Intl.DisplayNames([locale], { type: 'language' });
+          for (const code of codes) {
+            const name = (names.of(code) || '').toLowerCase();
+            if (name && !langNames.has(name)) langNames.set(name, code);
+          }
+        } catch (_) { /* a browser without those names */ }
+      };
+      learn('en', LANG_CODES);
+      for (const code of LANG_CODES) learn(code, [code]);
+      // and in the browser's own languages: "Englisch" and "Spanisch" in a German one
+      for (const locale of (typeof navigator !== 'undefined' && navigator.languages) || []) learn(locale, LANG_CODES);
     }
     return langNames.get(s) || null;
   }
+
+  // "And" and "or" in the languages most people browse in. Not the Dutch "en": leaving English out would be worse.
+  const CONNECTING = /^(?:and|or|und|oder|et|ou|y|e|o|u|of|och|eller|og|ve|veya|i|lub|dan|atau|и|или)$/i;
 
   /**
    * Language codes as X tags posts: "en-US" counts as "en", and "German" or "Deutsch" as "de".
@@ -111,8 +119,8 @@
       }
       const words = item.split(/\s+/).filter(Boolean);
       const prose = words.some((w) => w.length > 3); // "English and German", where "or" isn't Odia
-      for (const word of words) {
-        if (prose && /^(?:and|or)$/i.test(word)) continue;
+      for (const [i, word] of words.entries()) {
+        if (prose && i > 0 && i < words.length - 1 && CONNECTING.test(word)) continue;
         const code = langCode(word);
         if (code) add(code);
         else bad.push(word);

@@ -87,6 +87,10 @@
 .clout-faint { color: var(--clout-faint); }
 .clout-nowrap { white-space: nowrap; }
 
+/* What Reply Radar adds to the page carries the `hidden` attribute and is shown by the rules here. Firefox takes this
+   file away when the extension is removed or switched off, and then nothing of it stays behind on an open page. */
+#clout-panel, #clout-toast { display: block; }
+
 .clout-badge {
   box-sizing: border-box;
   position: relative;

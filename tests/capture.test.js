@@ -714,7 +714,7 @@ for (const namespace of ['chrome', 'browser']) {
     b.runTimers();
     await b.settle();
     assert.equal(b.catchup.scrolls, scrolls);
-    assert.match(b.catchup.asked.msg, /updated or reloaded, so it stopped reading your history/);
+    assert.match(b.catchup.asked.msg, /updated, reloaded or removed, so it stopped reading your history/);
     assert.deepEqual([b.catchup.finished, b.catchup.replaced], [null, null]);
   });
 
