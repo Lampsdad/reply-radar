@@ -71,7 +71,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const noop = () => {};
   c.Clout.ui = { setHandlers(h) { handlers = h; }, installTooltipHandlers: noop, watchTheme: noop, dropTheme: noop,
     decorate(article, rec, res) { badges.push({ id: rec.id, excluded: res.excluded, article }); }, undecorate: noop, removeAll: noop,
-    installCopyHandlers: noop, addCopyButton: noop, removeCopyButtons: noop, explainBadges() { page.explained = (page.explained || 0) + 1; },
+    installCopyHandlers: noop, addCopyButton: noop, removeCopyButtons: noop, say(msg) { page.said = msg; }, explainBadges() { page.explained = (page.explained || 0) + 1; },
     panel: {
       apply(S, { hidden = false } = {}) { panelUi.applied.push({ show: S.showPanel, hidden }); },
       update(items, meta) { panelUi.updates.push({ ids: items.map((x) => x.t.id), ...meta }); },
@@ -583,7 +583,7 @@ for (const namespace of ['chrome', 'browser']) {
   test('closing the tab in the middle of the first import says so at once', async () => {
     const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser/with_replies', hash: '#rr-catchup=180' });
     await b.settle();
-    assert.deepEqual([b.db.onboarding.how, b.db.onboarding.at], ['importing', base]);
+    assert.deepEqual([b.db.onboarding.how, b.db.onboarding.at, b.db.onboarding.handle], ['importing', base, 'DemoUser']);
     b.event('pagehide');
     await b.settle();
     assert.deepEqual([b.db.onboarding.done, b.db.onboarding.how, b.db.onboarding.at], [false, 'importing', 0]);
@@ -656,11 +656,14 @@ for (const namespace of ['chrome', 'browser']) {
     assert.equal(b.data.replyLog[reply.rest_id].by, '77');
     assert.equal(b.data.replyLog[5].by, '1');
     assert.deepEqual(Object.keys(b.learn.forAccount(b.data, '77').replyLog), [reply.rest_id]);
+    // Typed in Settings before X is open with it: the first account's number is remembered with its handle.
+    assert.deepEqual({ ...b.db.profile.known }, { demouser: '1' });
 
     const keep = await make();
     keep.runTimers();
     keep.catchup.asked.buttons[1].onClick();
     await keep.settle();
+    assert.match(keep.page.said, /keeps logging @DemoUser and won't ask about @Second_Acct again/);
     assert.deepEqual([keep.db.settings.myHandle, keep.db.settings.otherAccounts.join()], ['DemoUser', 'Second_Acct']);
     keep.catchup.asked = null;
     keep.runTimers();
@@ -678,6 +681,29 @@ for (const namespace of ['chrome', 'browser']) {
     tab.catchup.asked = null;
     tab.runTimers();
     assert.equal(tab.catchup.asked, null);
+  });
+
+  test('entries without an account stay with the one they were logged for, even if its number was never seen', async () => {
+    const second = { id: '77', handle: 'Second_Acct', name: 'B', avatar: null, followers: 12, verified: false, hasVerification: true };
+    const old = { handleL: 'demouser', handle: 'DemoUser', followers: 800, followersFrom: 'page' };
+    const b = await browser({ replyLog: { 5: { id: '5', createdAt: base, parentId: '4' } }, postLog: { 6: { id: '6', createdAt: base } }, followerLog: [[base, 800]], profile: old },
+      { account: 'Second_Acct', viewer: second });
+    b.runTimers();
+    b.catchup.asked.buttons[0].onClick();
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.db.profile.id, '77');
+    assert.deepEqual([b.data.replyLog[5].by, b.data.postLog[6].by, b.data.followerLog[0][2]], ['@demouser', '@demouser', '@demouser']);
+    assert.deepEqual(Object.keys(b.learn.forAccount(b.data, '77').replyLog), []);
+
+    // Back with the first account, whose number X now gives: they are its own again.
+    const first = { ...second, id: '1', handle: 'DemoUser', followers: 801 };
+    const back = await browser({ replyLog: structuredClone(b.data.replyLog), postLog: structuredClone(b.data.postLog), profile: structuredClone(b.db.profile) },
+      { account: 'DemoUser', viewer: first });
+    back.runTimers();
+    await back.settle();
+    assert.deepEqual([back.db.profile.id, back.data.replyLog[5].by, back.data.postLog[6].by], ['1', '1', '1']);
+    assert.deepEqual({ ...back.db.profile.known }, { second_acct: '77' });
   });
 
   test('deleting everything during an import stops it, saves nothing more and asks again', async () => {

@@ -243,6 +243,10 @@ test('forAccount leaves out what another of your accounts wrote', () => {
   assert.deepEqual(data.authorStats.writer.replyBacks, ['1', '2', '99'], 'the stored data is untouched');
   assert.equal(learn.forAccount(data, null).replyLog, data.replyLog, 'account not known yet: everything');
   assert.equal(learn.forAccount({ replyLog: { 3: { id: '3' } } }, '7').postLog, undefined);
+  // What "Clear replies" leaves: the others' entries, never those without an account.
+  const log = { 1: { by: '7' }, 2: { by: '8' }, 3: {} };
+  assert.deepEqual(Object.keys(learn.ofOthers(log, '7')), ['2']);
+  assert.deepEqual([learn.ofOthers(log, null), learn.ofOthers(undefined, '7')], [{}, {}]);
 });
 
 test('coaching says how many predictions were made after the fact', () => {
@@ -389,6 +393,8 @@ test('a damaged backup is cleaned entry by entry before it is stored', () => {
 
   assert.deepEqual(learn.cleanBackup('followerLog', [[NOW, 5], ['x', 1], null]).value, [[NOW, 5]]);
   assert.equal(learn.cleanBackup('followerLog', {}), null);
+  assert.deepEqual(learn.cleanBackup('profile', { id: '1', known: { a: '2', b: 3 } }).value, { id: '1', known: { a: '2' } });
+  assert.deepEqual(learn.cleanBackup('profile', { id: '1', known: 'abc' }).value, { id: '1' });
   assert.equal(learn.cleanBackup('replyLog', []), null);
   assert.equal(learn.cleanBackup('settings', { myHandle: 'ok_name', dimThreshold: 'x' }).value.dimThreshold, 25);
   assert.equal(learn.cleanBackup('authorStats', { bob: { handle: {}, n: 3 } }).value.bob.handle, undefined);

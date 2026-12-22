@@ -14,7 +14,7 @@ Two things load files from X's own servers, as the page itself does: **Copy as i
 
 Everything below stays in your browser's local extension storage (`storage.local`) on your computer:
 
-- your settings, and the handle, account number, name, profile picture address, follower count and Premium status of your own account;
+- your settings, and the handle, account number, name, profile picture address, follower count and Premium status of your own account (and the handle and number of others you switched from);
 - your follower count over time (at most one reading every 2 hours), to estimate how reply views turn into followers;
 - a log of your replies and of your original and quote posts: their text, their view, like, reply and repost counts, and the score each reply had when you made it. With it go the handle and size of the account you replied to or quoted, whether that account answered or liked your reply, and the handles of people who replied to your posts;
 - statistics about posts you scrolled past, used to learn view curves and reply visibility: post numbers, ages, view and reply counts and the author's follower count, but not the text;

@@ -50,13 +50,17 @@
   // prediction near zero (a reply to a day-old post) doesn't turn 20 views into "a thousand times better".
   const lift = (views, lnPredicted) => Math.log1p(views) - Math.log1p(Math.exp(lnPredicted));
 
+  const isOthers = (e, id) => !!(id && e && e.by && e.by !== id);
+  /** The entries of a reply or post log that other accounts of yours made. */
+  const ofOthers = (log, id) => Object.fromEntries(Object.entries(log || {}).filter(([, e]) => isOthers(e, id)));
+
   /**
    * The stored data with only one account's replies, posts and follower readings: what another of your
    * accounts made (id: the X user id in use) is left out, and so are the answers authors gave to it.
    * Entries that name no account stay.
    */
   function forAccount(data, id) {
-    const others = (e) => !!(id && e && e.by && e.by !== id);
+    const others = (e) => isOthers(e, id);
     const without = (obj, drop) => (Object.entries(obj || {}).some(drop) ? Object.fromEntries(Object.entries(obj).filter((x) => !drop(x))) : obj);
     const mine = (log) => without(log, ([, e]) => others(e));
     const { replyLog = {}, postLog = {}, followerLog, authorStats, myPosts } = data;
@@ -445,7 +449,11 @@
     }
     if (!isObj(value)) return null;
     if (key === 'settings') return { value: NS.settings ? NS.settings.normalize(value) : value, kept: 1, dropped: 0 };
-    if (key === 'profile') return { value: keepTyped({ ...value }, { string: ['handleL', 'handle', 'id', 'name', 'avatar', 'followersFrom'], number: ['followers', 'updatedAt'], boolean: ['premium'] }), kept: 1, dropped: 0 };
+    if (key === 'profile') {
+      const out = keepTyped({ ...value }, { string: ['handleL', 'handle', 'id', 'name', 'avatar', 'followersFrom'], number: ['followers', 'updatedAt'], object: ['known'], boolean: ['premium'] });
+      if (out.known) out.known = Object.fromEntries(Object.entries(out.known).filter(([, id]) => typeof id === 'string'));
+      return { value: out, kept: 1, dropped: 0 };
+    }
     if (key === 'relevance') {
       const m = NS.relevance ? NS.relevance.empty() : {};
       let kept = 0;
@@ -487,7 +495,7 @@
   }
 
   NS.learn = {
-    fitAll, emptyModels, baseLog, residuals, coaching, cellOf, forAccount,
+    fitAll, emptyModels, baseLog, residuals, coaching, cellOf, forAccount, ofOthers,
     mergeReply, pruneLog, insights, isSettled, spearman, cleanBackup,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.learn;

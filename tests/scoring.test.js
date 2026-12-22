@@ -182,6 +182,15 @@ test("languages are understood by their names in the browser's own language", ()
   assert.deepEqual(languages('German et'), ['de', 'et'], 'Estonian, when it joins nothing');
 });
 
+test('an account used before is known by its number as soon as its handle is typed', () => {
+  const profile = { handleL: 'second', id: '77', followers: 12, premium: true, known: { demouser: '1' } };
+  const as = (myHandle) => settings.effectiveMe(settings.normalize({ myHandle }), profile);
+  assert.deepEqual([as('Second').id, as('Second').followers], ['77', 12]);
+  assert.deepEqual([as('DemoUser').id, as('DemoUser').followersSource, as('DemoUser').premium], ['1', 'default', false]);
+  assert.equal(as('toString').id, null);
+  assert.equal(settings.effectiveMe(settings.normalize({ myHandle: 'x' }), null).id, null);
+});
+
 test('a brand-new account with 0 followers counts as detected', () => {
   const S = settings.normalize({ myHandle: 'newbie' });
   const me = settings.effectiveMe(S, { handleL: 'newbie', followers: 0 });

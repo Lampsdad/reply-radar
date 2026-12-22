@@ -751,6 +751,8 @@
     });
   }
 
+  const say = (msg) => toast.show(msg, { ms: TOAST_LONG_MS });
+
   let copying = 0; // counts copies, so an older one doesn't announce itself over a newer one
 
   /** What the toast says about a finished copy, including what the picture lacks. */
@@ -805,6 +807,6 @@
   // tooltip is exported for tests/harness.html, which uses it to pin a badge's details.
   NS.ui = {
     decorate, undecorate, removeAll, flash, panel, tooltip, catchup, installTooltipHandlers, setHandlers,
-    addCopyButton, removeCopyButtons, installCopyHandlers, watchTheme, dropTheme, explainBadges,
+    addCopyButton, removeCopyButtons, installCopyHandlers, watchTheme, dropTheme, explainBadges, say,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
