@@ -93,6 +93,11 @@ test('knows when a photo or a dialog of X\'s covers the page', () => {
   assert.equal(Dom.overlayOpen(doc(true), '/home'), true);
 });
 
+test('knows the pages of X that show no posts', () => {
+  for (const p of ['/i/grok', '/i/grok/share/abc', '/i/chat', '/i/chat/123-456', '/messages', '/messages/compose', '/settings/account', '/i/flow/login', '/i/premium_sign_up']) assert.equal(Dom.noPosts(p), true, p);
+  for (const p of ['/home', '/', '', '/grok', '/grok/status/1', '/messagesfan', '/i/lists/123', '/i/bookmarks', '/i/communities/1', '/notifications', '/DemoUser/with_replies']) assert.equal(Dom.noPosts(p), false, p);
+});
+
 test('knows an open Grok or Chat drawer from its round button', () => {
   const doc = (...heights) => ({ querySelectorAll: () => heights.map((offsetHeight) => ({ offsetHeight })) });
   assert.equal(Dom.drawerOpen(doc()), false);
@@ -100,20 +105,17 @@ test('knows an open Grok or Chat drawer from its round button', () => {
   assert.equal(Dom.drawerOpen(doc(603, 55)), true);
 });
 
-test('everything put on the page is hidden without content.css, which Firefox removes with the extension', () => {
+test('everything put on the page shows by content.css alone, whatever X\'s own styles hide', () => {
   const { readFileSync } = require('node:fs');
   const read = (file) => readFileSync(require.resolve(`../src/content/${file}`), 'utf8');
   const css = read('content.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const shown = (selector) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .some(([, selectors, rules]) => selectors.split(',').some((s) => s.trim() === selector) && /(?:^|[;\s])display:/.test(rules));
-  const parts = [...read('ui.js').matchAll(/(\w+(?:\.\w+)?) = document\.createElement\('(\w+)'\)/g)]
-    .filter(([, , tag]) => tag !== 'button'); // the toast's button, inside the toast
-  assert.equal(parts.length, 7, 'badge, tooltip, panel, both catch-up boxes, camera, toast');
-  for (const [whole, name] of parts) {
-    const after = read('ui.js').split(whole).slice(1).map((s) => s.slice(0, 200));
-    assert.ok(after.every((s) => s.includes(`${name}.hidden = true`)), whole);
+    .some(([, selectors, rules]) => selectors.split(',').some((s) => s.trim() === selector) && /(?:^|[;\s])display: \w+ !important/.test(rules));
+  for (const s of ['.clout-badge', '.clout-copy', '#clout-tooltip.open', '#clout-panel', '#clout-toast', '#clout-catchup']) {
+    assert.ok(shown(s), `${s} is not shown`);
   }
-  for (const s of ['.clout-badge', '.clout-copy', '#clout-tooltip', '#clout-panel', '#clout-toast', '#clout-catchup']) {
-    assert.ok(shown(s), `${s} has no display of its own`);
-  }
+  const ui = read('ui.js');
+  assert.equal([...ui.matchAll(/= part\('(?:div|section)'\)/g)].length, 7, 'badge, tooltip, panel, both catch-up boxes, camera, toast');
+  assert.deepEqual([...ui.matchAll(/createElement\((.+?)\)/g)].map((m) => m[1]), ['tag', "'button'"], 'nothing else, but the button in the toast');
+  assert.ok(!/\.hidden = true|'hidden'/.test(ui), "X's Grok hides [hidden] with !important");
 });

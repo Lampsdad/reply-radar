@@ -87,9 +87,11 @@
 .clout-faint { color: var(--clout-faint); }
 .clout-nowrap { white-space: nowrap; }
 
-/* What Reply Radar adds to the page carries the `hidden` attribute and is shown by the rules here. Firefox takes this
-   file away when the extension is removed or switched off, and then nothing of it stays behind on an open page. */
-#clout-panel, #clout-toast { display: block; }
+/* What Reply Radar adds to the page is hidden by its own style and shown by the rules here (ui.js, part), so nothing
+   of it stays behind on an open page when Firefox takes this file away with the extension. */
+#clout-panel, #clout-toast, #clout-tooltip.open { display: block !important; }
+.clout-badge, .clout-copy, #clout-catchup, #clout-toast.acts { display: flex !important; }
+#clout-panel.away { display: none !important; }
 
 .clout-badge {
   box-sizing: border-box;
@@ -99,7 +101,6 @@
   margin: 6px auto 0;
   padding: 5px 0 4px;
   border-radius: 8px;
-  display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -180,7 +181,6 @@ article.clout-flash::after {
 
 /* ---- tooltip: it floats, so it may cast a shadow (on Light; a shadow on black shows nothing) ---- */
 #clout-tooltip {
-  display: none;
   position: fixed;
   z-index: 2147483000;
   width: 340px;
@@ -375,7 +375,7 @@ article.clout-flash::after {
 
 /* ---- copy as image: a camera at the end of X's action bar, drawn like X's own icons (an 18.75px glyph whose
    round hover area reaches 8px past it without taking layout space), in X's grey; a check in the good colour once copied ---- */
-.clout-copy { display: flex; flex: none; align-items: center; margin-left: 12px; }
+.clout-copy { flex: none; align-items: center; margin-left: 12px; }
 .clout-copy-btn {
   position: relative;
   display: grid;
@@ -429,7 +429,7 @@ article.clout-flash::after {
   transition: opacity 180ms ease, transform 240ms var(--clout-ease);
 }
 #clout-toast.show { opacity: 1; transform: translate(-50%, 0); }
-#clout-toast.acts { max-width: min(480px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px; padding-right: 10px; }
+#clout-toast.acts { max-width: min(480px, calc(100vw - 32px)); align-items: center; gap: 12px; padding-right: 10px; }
 #clout-toast.acts.show { pointer-events: auto; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -443,7 +443,6 @@ article.clout-flash::after {
   left: 50%;
   bottom: 24px;
   z-index: 2147482001;
-  display: flex;
   align-items: center;
   gap: 10px;
   width: max-content;
