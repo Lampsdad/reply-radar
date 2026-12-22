@@ -33,13 +33,17 @@
   // tab until LOCK_WAIT_MS runs out. So it lets go when it is put there, and asks for none until it is back.
   let cached = false;
   let letGo = () => {};
+  let comeBack = () => {}; // the store's part in it
   if (typeof addEventListener === 'function') {
     addEventListener('pagehide', (e) => {
       if (!e.persisted) return;
       cached = true;
       letGo();
     });
-    addEventListener('pageshow', () => { cached = false; });
+    addEventListener('pageshow', (e) => {
+      cached = false;
+      if (e.persisted) comeBack();
+    });
   }
 
   /**
@@ -102,6 +106,8 @@
     const rest = {}; // how long to leave a dataset alone after its last save, ms
     let chain = Promise.resolve();
     let seq = 0;
+    let visit = 0; // goes up when the page comes back from the back/forward cache
+    let sent = false; // the write under way has been handed to the browser
 
     const alive = () => {
       try { return !!(ext.runtime && ext.runtime.id); } catch (_) { return false; }
@@ -141,6 +147,8 @@
         delete pending[k];
       }
       if (!todo.length) return;
+      const since = visit;
+      sent = false;
       if (!alive()) {
         for (const k of todo) delete inflight[k];
         return;
@@ -149,19 +157,33 @@
         await withLock(async () => {
           const from = Date.now();
           const stored = await ext.storage.local.get(todo);
+          if (since !== visit) return; // old by now, and comeBack() has taken it over
           const out = { [WRITER_KEY]: { tab: TAB_ID, seq: ++seq, keys: todo } };
           for (const k of todo) {
             const v = stored[k] != null ? stored[k] : clone(defaults[k]);
             for (const fn of inflight[k]) fn(v);
             out[k] = v;
           }
+          sent = true;
           await ext.storage.local.set(out);
           for (const k of todo) rest[k] = Math.min(MAX_REST_MS, ((Date.now() - from) / todo.length) * REST);
         });
       } finally {
-        for (const k of todo) delete inflight[k];
+        if (since === visit) for (const k of todo) delete inflight[k];
       }
     }
+
+    // What a save was waiting for when the page was put in the back/forward cache may never arrive, and every later
+    // save would wait behind it. So start afresh, with the edits it hadn't written.
+    comeBack = () => {
+      visit++;
+      for (const k of Object.keys(inflight)) {
+        if (!sent) pending[k] = [...inflight[k], ...(pending[k] || [])];
+        delete inflight[k];
+      }
+      chain = Promise.resolve();
+      if (Object.keys(pending).length) flush();
+    };
 
     /**
      * Apply a storage.onChanged event: adopt the new stored values, then

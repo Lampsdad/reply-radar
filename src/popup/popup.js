@@ -9,7 +9,7 @@
   const stored = await ext.storage.local.get(['settings', 'profile', 'replyLog', 'postLog', 'onboarding']);
   const S = Settings.normalize(stored.settings);
   const me = Settings.effectiveMe(S, stored.profile);
-  const data = Learn.forAccount(stored, me.id); // without what your other accounts posted
+  const data = Learn.forAccount(stored, me); // without what your other accounts posted
 
   // The scope line: who this is for. A note appears only when the follower count needs attention.
   const followersNote = {

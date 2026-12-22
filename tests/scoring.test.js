@@ -188,6 +188,7 @@ test('an account used before is known by its number as soon as its handle is typ
   assert.deepEqual([as('Second').id, as('Second').followers], ['77', 12]);
   assert.deepEqual([as('DemoUser').id, as('DemoUser').followersSource, as('DemoUser').premium], ['1', 'default', false]);
   assert.equal(as('toString').id, null);
+  assert.deepEqual([as('Second').other, as('DemoUser').other, as('').other], [false, true, false]);
   assert.equal(settings.effectiveMe(settings.normalize({ myHandle: 'x' }), null).id, null);
 });
 

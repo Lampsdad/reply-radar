@@ -263,7 +263,44 @@ for (const namespace of ['chrome', 'browser']) {
     next.mutate('counts', inc('next'));
     await Promise.race([next.flush(), wait(300)]);
     assert.deepEqual(b.db.counts.ids, ['next']);
-    leftPage.pageshow();
+    leftPage.pageshow({ persisted: false });
+  });
+
+  test('a page back from the back/forward cache saves again, with what it had not written', async () => {
+    const b = makeBrowser(namespace);
+    const tab = openTab(b);
+    await tab.load();
+    tab.mutate('counts', inc('before'));
+    await tab.flush();
+    const { get, set } = b.storage;
+    // Frozen while reading: the answer never comes, or comes late.
+    for (const late of [false, true]) {
+      let answer = () => {};
+      b.storage.get = async (keys) => { const got = await get(keys); await new Promise((r) => { answer = r; }); return got; };
+      tab.mutate('counts', inc('cut off ' + late));
+      tab.flush();
+      await wait(15);
+      b.page.pagehide({ persisted: true });
+      b.storage.get = get;
+      b.page.pageshow({ persisted: true });
+      tab.mutate('counts', inc('after ' + late));
+      await Promise.race([tab.flush(), wait(300)]);
+      if (late) answer();
+      await wait(30);
+    }
+    assert.deepEqual(b.db.counts.ids, ['before', 'cut off false', 'after false', 'cut off true', 'after true']);
+    // Frozen once the write was on its way: it isn't made twice.
+    b.storage.set = async (obj) => { await set(obj); await new Promise(() => {}); };
+    tab.mutate('counts', inc('sent'));
+    tab.flush();
+    await wait(30);
+    b.page.pagehide({ persisted: true });
+    b.storage.set = set;
+    b.page.pageshow({ persisted: true });
+    tab.mutate('counts', inc('last'));
+    await Promise.race([tab.flush(), wait(300)]);
+    assert.deepEqual(b.db.counts.ids.slice(-2), ['sent', 'last']);
+    assert.equal(b.db.counts.n, 7);
   });
 
   test('flush(keys) saves a key with a long delay right away, and only once', async () => {

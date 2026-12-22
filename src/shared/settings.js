@@ -194,7 +194,11 @@
     return done;
   }
 
-  /** Who "you" are for scoring: handle, follower count and Premium status. */
+  /**
+   * Who "you" are for scoring: handle, follower count and Premium status.
+   * `other`: the stored profile is still about another account of yours (this handle was typed in Settings, and
+   * X hasn't been opened with it since), so entries that name no account are that one's.
+   */
   function effectiveMe(S, profile) {
     const handle = S.myHandle || '';
     const handleL = handle.toLowerCase();
@@ -210,6 +214,7 @@
       handle,
       handleL,
       id: id || null, // X's number for the account: it stays the same when the handle changes
+      other: !!(handleL && profile && profile.handleL && profile.handleL !== handleL),
       followers,
       followersSource: S.myFollowersOverride > 0 ? 'manual' : detected != null ? 'detected' : 'default',
       detectedFollowers: detected,

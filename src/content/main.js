@@ -135,7 +135,7 @@
   const feedbackMap = () => (D.relevance && D.relevance.fb) || {};
 
   // Your data without what other accounts of yours made.
-  const mine = () => Learn.forAccount(D, me().id);
+  const mine = () => Learn.forAccount(D, me());
 
   function refreshReplied() {
     state.replied = new Set(Object.values(mine().replyLog).map((e) => e && e.parentId).filter(Boolean));

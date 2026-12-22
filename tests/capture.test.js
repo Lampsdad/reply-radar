@@ -655,7 +655,7 @@ for (const namespace of ['chrome', 'browser']) {
     b.ingest([parent, reply], 'CreateTweet');
     assert.equal(b.data.replyLog[reply.rest_id].by, '77');
     assert.equal(b.data.replyLog[5].by, '1');
-    assert.deepEqual(Object.keys(b.learn.forAccount(b.data, '77').replyLog), [reply.rest_id]);
+    assert.deepEqual(Object.keys(b.learn.forAccount(b.data, { id: '77', handleL: 'second_acct' }).replyLog), [reply.rest_id]);
     // Typed in Settings before X is open with it: the first account's number is remembered with its handle.
     assert.deepEqual({ ...b.db.profile.known }, { demouser: '1' });
 
@@ -694,7 +694,7 @@ for (const namespace of ['chrome', 'browser']) {
     await b.settle();
     assert.equal(b.db.profile.id, '77');
     assert.deepEqual([b.data.replyLog[5].by, b.data.postLog[6].by, b.data.followerLog[0][2]], ['@demouser', '@demouser', '@demouser']);
-    assert.deepEqual(Object.keys(b.learn.forAccount(b.data, '77').replyLog), []);
+    assert.deepEqual(Object.keys(b.learn.forAccount(b.data, { id: '77', handleL: 'second_acct' }).replyLog), []);
 
     // Back with the first account, whose number X now gives: they are its own again.
     const first = { ...second, id: '1', handle: 'DemoUser', followers: 801 };

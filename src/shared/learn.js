@@ -50,23 +50,27 @@
   // prediction near zero (a reply to a day-old post) doesn't turn 20 views into "a thousand times better".
   const lift = (views, lnPredicted) => Math.log1p(views) - Math.log1p(Math.exp(lnPredicted));
 
-  const isOthers = (e, id) => !!(id && e && e.by && e.by !== id);
+  /**
+   * Whether an entry was made by another account of yours than the one in use (me: Settings.effectiveMe).
+   * by: the entry's account, an id or "@handle". While neither tells (one account whose id X hasn't given yet),
+   * everything counts as yours.
+   */
+  const isOthers = (by, me) => (by ? by !== `@${me.handleL}` && (me.id ? by !== me.id : me.other) : me.other);
   /** The entries of a reply or post log that other accounts of yours made. */
-  const ofOthers = (log, id) => Object.fromEntries(Object.entries(log || {}).filter(([, e]) => isOthers(e, id)));
+  const ofOthers = (log, me) => Object.fromEntries(Object.entries(log || {}).filter(([, e]) => e && isOthers(e.by, me)));
 
   /**
-   * The stored data with only one account's replies, posts and follower readings: what another of your
-   * accounts made (id: the X user id in use) is left out, and so are the answers authors gave to it.
-   * Entries that name no account stay.
+   * The stored data with only the replies, posts and follower readings of the account in use (me): what another
+   * of your accounts made is left out, and so are the answers authors gave to it.
    */
-  function forAccount(data, id) {
-    const others = (e) => isOthers(e, id);
+  function forAccount(data, me) {
+    const others = (e) => !!e && isOthers(e.by, me);
     const without = (obj, drop) => (Object.entries(obj || {}).some(drop) ? Object.fromEntries(Object.entries(obj).filter((x) => !drop(x))) : obj);
     const mine = (log) => without(log, ([, e]) => others(e));
     const { replyLog = {}, postLog = {}, followerLog, authorStats, myPosts } = data;
     const out = { ...data, replyLog: mine(data.replyLog), postLog: mine(data.postLog) };
-    if (Array.isArray(followerLog)) out.followerLog = followerLog.filter((p) => !p || !p[2] || !id || p[2] === id);
-    if (myPosts) out.myPosts = without(myPosts, ([post]) => hasOwn(postLog, post) && others(postLog[post]));
+    if (Array.isArray(followerLog)) out.followerLog = followerLog.filter((p) => !p || !isOthers(p[2], me));
+    if (myPosts) out.myPosts = without(myPosts, ([post]) => (hasOwn(postLog, post) ? others(postLog[post]) : me.other));
     if (authorStats && out.replyLog !== data.replyLog) {
       const theirs = (reply) => hasOwn(replyLog, reply) && others(replyLog[reply]);
       out.authorStats = { ...authorStats };
