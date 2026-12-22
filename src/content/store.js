@@ -21,7 +21,13 @@
 
   // How long a flush waits for another tab's lock before taking it. An X tab left open from
   // before the extension was reloaded can hold the lock for good.
-  const LOCK_WAIT_MS = 10000;
+  const LOCK_WAIT_MS = 20000;
+  const STEAL_WAIT_MS = 2000; // and then for the stolen one, which is granted at once
+
+  // Saving reads and writes a whole dataset, which with years of data takes long enough to be felt on the page. So
+  // a slow one is saved less often: after a save that took 1 s, the next waits a minute, and never over two.
+  const REST = 60;
+  const MAX_REST_MS = 120000;
 
   // A page kept in the back/forward cache is frozen: a lock it holds or is waiting for would block every other
   // tab until LOCK_WAIT_MS runs out. So it lets go when it is put there, and asks for none until it is back.
@@ -39,11 +45,10 @@
   /**
    * Run fn (async) holding the cross-tab lock, settling with its result.
    * - Without the Web Locks API, fn runs unlocked: only the per-tab chain serialises flushes.
-   * - In Firefox, a content script sees the page's lock manager through an Xray wrapper, which
-   *   may not read a promise made here ("Permission denied to access property 'then'"): the
-   *   request then fails at once and the lock is not held. So the lock gets a promise of the
-   *   page's own (exportFunction), and if the request fails anyway, fn runs unlocked rather
-   *   than the write being lost.
+   * - In Firefox, the lock manager is the page's and may not touch what is made here ("Permission denied to
+   *   access property 'then'"): the request then fails at once and the lock is not held. So it gets a callback
+   *   and a promise of the page's own. If the request fails anyway, fn runs unlocked rather than the write
+   *   being lost.
    * - If the lock isn't granted within LOCK_WAIT_MS, the lock is stolen from its holder (most likely a
    *   tab orphaned by an extension reload, which never lets go); if that fails too, fn runs unlocked.
    *   A late grant of the first request is released at once.
@@ -52,6 +57,8 @@
     const locks = globalThis.navigator && globalThis.navigator.locks;
     if (cached || !locks || typeof locks.request !== 'function') return fn();
     const page = typeof exportFunction === 'function' && typeof window !== 'undefined' && window.wrappedJSObject;
+    // eslint-disable-next-line no-undef
+    const theirs = (f) => (page ? exportFunction(f, page) : f);
     return new Promise((resolve, reject) => {
       let started = false;
       let timer = 0;
@@ -66,21 +73,20 @@
       const held = () => {
         const done = Promise.race([start() || Promise.resolve(), new Promise((r) => { letGo = r; })]);
         if (!page) return done;
-        // eslint-disable-next-line no-undef
-        return new page.Promise(exportFunction((settle) => { done.then(() => settle(), () => settle()); }, page));
+        return new page.Promise(theirs((settle) => { done.then(() => settle(), () => settle()); }));
       };
-      timer = setTimeout(() => {
+      const ask = (options) => {
         try {
-          locks.request(LOCK, { steal: true }, held).then(null, () => start());
+          locks.request(LOCK, options, theirs(held)).then(null, () => start());
         } catch (_) {
           start();
         }
+      };
+      timer = setTimeout(() => {
+        ask({ steal: true });
+        timer = setTimeout(start, STEAL_WAIT_MS);
       }, LOCK_WAIT_MS);
-      try {
-        locks.request(LOCK, held).then(null, () => start());
-      } catch (_) {
-        start();
-      }
+      ask({});
     });
   }
 
@@ -93,6 +99,7 @@
     const pending = {}; // edits not yet being written
     const inflight = {}; // edits being written right now
     const timers = {};
+    const rest = {}; // how long to leave a dataset alone after its last save, ms
     let chain = Promise.resolve();
     let seq = 0;
 
@@ -114,7 +121,7 @@
     function mutate(key, fn) {
       fn(data[key]);
       (pending[key] = pending[key] || []).push(fn);
-      if (!timers[key]) timers[key] = setTimeout(() => flush([key]), delays[key] ?? defaultDelay);
+      if (!timers[key]) timers[key] = setTimeout(() => flush([key]), Math.max(delays[key] ?? defaultDelay, rest[key] || 0));
     }
 
     function flush(keys = Object.keys(pending)) {
@@ -140,6 +147,7 @@
       }
       try {
         await withLock(async () => {
+          const from = Date.now();
           const stored = await ext.storage.local.get(todo);
           const out = { [WRITER_KEY]: { tab: TAB_ID, seq: ++seq, keys: todo } };
           for (const k of todo) {
@@ -148,6 +156,7 @@
             out[k] = v;
           }
           await ext.storage.local.set(out);
+          for (const k of todo) rest[k] = Math.min(MAX_REST_MS, ((Date.now() - from) / todo.length) * REST);
         });
       } finally {
         for (const k of todo) delete inflight[k];

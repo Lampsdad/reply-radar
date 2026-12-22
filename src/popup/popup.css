@@ -17,10 +17,10 @@ body { width: 380px; padding: 10px 16px 12px; }
 .side-link:hover { text-decoration: underline; }
 
 /* reply stats: a divided strip sized for the popup */
-#perf .kpis { margin: 0 -16px; border-radius: 0; background: none; }
+#perf .kpis { grid-auto-flow: row; grid-template-columns: repeat(3, auto); margin: 0 -16px; border-radius: 0; background: none; }
 #perf .kpi { padding: 0 12px 0 16px; }
 #perf .kpi + .kpi { padding-left: 14px; }
-#perf .kpi-value { margin-top: 2px; font-size: 18px; line-height: 24px; }
+#perf .kpi-value { white-space: nowrap; margin-top: 2px; font-size: 18px; line-height: 24px; }
 #perf .kpi-value small { font-size: var(--fs-small); }
 
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; cursor: pointer; }

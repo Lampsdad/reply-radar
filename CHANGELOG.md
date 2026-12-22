@@ -18,6 +18,7 @@ A full review of every feature with simulated users, ahead of the browser stores
 - **Muted keywords** now push a post far down and keep it out of the panel. A tag such as `#ai` no longer matches `#airdrop`.
 - **Keywords in every language:** Chinese, Japanese, Korean, Thai and other scripts, accents, phrases and full-width commas now match. The AI and research topic knows common terms in six more languages and is no longer fooled by "Claude Monet" or the Transformers films.
 - **Settings:** languages can be typed as names ("English", "日本語", or "Englisch" in a German browser), Filipino and Norwegian browsers get the codes X uses, a wrong entry keeps its text and says what is wrong, text is saved when you close the page or go to another tab, and two open pages no longer overwrite each other's changes.
+- **Several X tabs in Firefox** no longer overwrite each other's saves: the lock meant to prevent that never took hold there. With years of data, big datasets are saved less often, so scrolling doesn't stutter.
 - **Backups** no longer carry internal keys, a damaged file is refused with a reason, and the page says what will be replaced before it does.
 - Text in your logs shows readable links instead of t.co addresses, counts read "1 reply" rather than "1 replies", and the panel and tooltip work with the keyboard.
 - **Private messages** never reach the extension: those requests are now left out where X's responses are read.
