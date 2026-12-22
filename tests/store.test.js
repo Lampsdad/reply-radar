@@ -44,6 +44,9 @@ function loadStore(browser) {
   if (browser.namespace === 'browser') globalThis.chrome = new Proxy({}, { get() { throw new Error('Must use Firefox promise API'); } });
   Object.defineProperty(globalThis, 'navigator', { value: { locks: browser.locks }, configurable: true });
   globalThis.document = { addEventListener() {}, visibilityState: 'visible' };
+  const page = {};
+  globalThis.addEventListener = (name, fn) => { page[name] = fn; };
+  browser.page = page; // the last loaded tab's
   delete require.cache[require.resolve('../src/content/store.js')];
   require('../src/content/store.js');
   return globalThis.Clout.store;
@@ -163,6 +166,25 @@ for (const namespace of ['chrome', 'browser']) {
     assert.equal(b.db.counts.n, 30);
     assert.equal(new Set(b.db.counts.ids).size, 30);
     for (const t of tabs) assert.equal(t.data.counts.n, 30);
+  });
+
+  test('a page put in the back/forward cache does not keep other tabs from saving', async () => {
+    const b = makeBrowser(namespace);
+    const left = openTab(b);
+    const leftPage = b.page;
+    const next = openTab(b);
+    await Promise.all([left.load(), next.load()]);
+    const get = b.storage.get;
+    b.storage.get = () => new Promise(() => {}); // frozen in the middle of saving
+    left.mutate('counts', inc('left'));
+    left.flush();
+    await wait(5);
+    leftPage.pagehide({ persisted: true });
+    b.storage.get = get;
+    next.mutate('counts', inc('next'));
+    await Promise.race([next.flush(), wait(300)]);
+    assert.deepEqual(b.db.counts.ids, ['next']);
+    leftPage.pageshow();
   });
 
   test('flush(keys) saves a key with a long delay right away, and only once', async () => {
