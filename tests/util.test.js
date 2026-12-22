@@ -72,3 +72,40 @@ test('isPlainObject tells backup objects from arrays, null and primitives', () =
   assert.equal(U.isPlainObject({ a: 1 }), true);
   for (const v of [null, undefined, [], [1], 'x', 1, true]) assert.equal(U.isPlainObject(v), false, JSON.stringify(v));
 });
+
+test('parseList takes the commas of Chinese, Japanese and Arabic keyboards, and semicolons', () => {
+  assert.deepEqual(U.parseList('面包，咖啡、茶；milk; سكر، شاي'), ['面包', '咖啡', '茶', 'milk', 'سكر', 'شاي']);
+  assert.deepEqual(U.parseList('@a，@b、@c', { handles: true }), ['a', 'b', 'c']);
+});
+
+test('countOf picks the singular for what is shown, not for the exact number', () => {
+  assert.equal(U.countOf(1, 'view', 'views'), '1 view');
+  assert.equal(U.countOf(0, 'view', 'views'), '0 views');
+  assert.equal(U.countOf(2, 'reply', 'replies'), '2 replies');
+  assert.equal(U.countOf(1200, 'view', 'views'), '1.2k views');
+});
+
+test('normHandle ignores what a hand-edited backup can hold', () => {
+  for (const v of [{}, [], true, undefined]) assert.equal(U.normHandle(v), '');
+});
+
+const finds = (keyword, text) => U.keywordMatcher([keyword])(text).length > 0;
+
+test('keywords match the usual spellings of the same words', () => {
+  const same = [
+    ["don't", 'I don’t know'], ["baker's", 'the baker’s dozen'], ['café', 'my cafe\u0301 is open'], ['home baking', 'home  baking'],
+    ['home baking', 'home\nbaking'], ['home baking', 'home-baking'], ['home baking', '#HomeBaking'], ['home-baking', 'home baking'],
+    ['bread', 'BREAD!'], ['bread', 'two breads'], ['bread', 'ＢＲＥＡＤ'], ['crypto*', 'cryptography'], ['$btc', 'buy $BTC now'],
+  ];
+  for (const [k, text] of same) assert.ok(finds(k, text), `${k} in ${JSON.stringify(text)}`);
+  for (const [k, text] of [['bread', 'breadth'], ['ai', 'said'], ['home baking', 'home is baking'], ['cat', 'concatenate']]) {
+    assert.ok(!finds(k, text), `${k} not in ${text}`);
+  }
+});
+
+test('keywords in scripts without spaces match inside a sentence', () => {
+  for (const [k, text] of [['面包', '我喜欢面包和咖啡'], ['パン', '毎朝パンを焼く'], ['빵', '빵을 구웠다'], ['ขนมปัง', 'ฉันชอบขนมปังมาก'], ['claude', '我用Claude写代码']]) {
+    assert.ok(finds(k, text), `${k} in ${text}`);
+  }
+  assert.ok(!finds('面包', '我喜欢咖啡'));
+});

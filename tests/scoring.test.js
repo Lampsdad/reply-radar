@@ -328,3 +328,16 @@ test('adding a matching niche keyword never weakens an existing topic boost', ()
   const stronger = scoring.scoreTweet(post({ text }), ctx({}, { topicBoost: 1.8, nicheBoost: 4, nicheKeywords: ['machine learning'] }));
   assert.equal(stronger.model.valueMult, 4, 'overlapping boosts use the maximum, not their product');
 });
+
+test('"invites replies" needs a question or a prompt, in any script', () => {
+  const invites = (text) => scoring.scoreTweet(post({ text }), ctx()).snapshot.x.invites;
+  for (const s of ['Which one would you pick', 'これは何ですか？', 'ما رأيك؟', 'What’s your setup', 'Thoughts']) assert.equal(invites(s), 1, s);
+  for (const s of ['We shipped it today, which is why I am tired', 'A plain statement']) assert.equal(invites(s), 0, s);
+});
+
+test('a result says whether the author is a favorite or ignored', () => {
+  const fav = scoring.scoreTweet(post(), ctx({}, { favoriteAuthors: ['Author'] }));
+  assert.deepEqual([fav.favorite, fav.ignored], [true, false]);
+  const ign = scoring.scoreTweet(post(), ctx({}, { ignoredAuthors: ['author'] }));
+  assert.deepEqual([ign.excluded, ign.favorite, ign.ignored], ['ignored', false, true]);
+});

@@ -206,3 +206,18 @@ test('forged users and posts without a real handle are skipped', () => {
   assert.equal(typeof tweets[0].text, 'string');
   assert.equal(tweets[0].inReplyToHandle, null);
 });
+
+test('readable text shows links the way X does, not as t.co addresses', () => {
+  const author = F.user({ id: '16', handle: 'linker' });
+  const quoted = F.tweet({ id: F.idAt(NOW, 5), author });
+  const t = F.tweet({ id: F.idAt(NOW, 6), author, quoted, text: 'Read this https://t.co/aaa and look https://t.co/pic https://t.co/quo' });
+  t.legacy.entities.urls = [
+    { url: 'https://t.co/aaa', display_url: 'example.com/a-long-arti…', expanded_url: 'https://example.com/a-long-article' },
+    { url: 'https://t.co/quo', display_url: 'x.com/linker/status/…', expanded_url: `https://x.com/linker/status/${quoted.rest_id}` },
+  ];
+  t.legacy.extended_entities = { media: [{ type: 'photo', url: 'https://t.co/pic' }] };
+  const p = parser.extract(F.timeline([F.entry(t)])).tweets.find((x) => x.id === t.rest_id);
+  assert.equal(parser.readable(p.displayText, p.links), 'Read this example.com/a-long-arti… and look');
+  assert.equal(parser.readable('see https://t.co/zzz', p.links), 'see https://t.co/zzz', 'an unknown link stays');
+  assert.equal(parser.readable('see https://t.co/zzz', undefined), 'see https://t.co/zzz');
+});

@@ -24,7 +24,7 @@
   const NEUTRAL_LANGS = new Set(['zxx', 'und', 'qme', 'qht', 'qam', 'qct', 'qst', 'art']);
   // X still tags some languages with their old codes; a browser or a user writes the new ones.
   const LANG_ALIAS = { in: 'id', iw: 'he', ji: 'yi', nb: 'no', fil: 'tl' };
-  const INVITE_RE = /\?|\b(thoughts|agree|disagree|who else|what do you|what's your|what is your|how do you|which (one|is)|would you|unpopular opinion|hot take|change my mind|recommend|tell me|reply with|drop your)\b/i;
+  const INVITE_RE = /[?？؟]|\b(thoughts|agree|disagree|who else|what do you|what['’]s your|what is your|how do you|which one|would you|unpopular opinion|hot take|change my mind|recommend|tell me|reply with|drop your)\b/i;
   const URL_RE = /https?:\/\/\S+/g;
   const TOPIC_LABELS = { ai: 'AI/ML', academic: 'Academic', 'ai+academic': 'AI research' };
   // Who you reply to matters for an academic/AI career, even on an off-topic post.
@@ -147,6 +147,7 @@
       factors: [], flags: [], model: null, snapshot: null,
       replied: !!(c.replied && c.replied.has(t.id)),
       feedback: fb ? fb.v : 0,
+      favorite: M.fav.has(handleL), ignored: M.ignored.has(handleL),
     };
 
     if (!t.createdAt) return excluded(r, 'no-data', 'Not enough data');
@@ -155,7 +156,7 @@
     // to (c.forSnapshot) is still scored, so the reply-time snapshot exists.
     if (!c.forSnapshot) {
       if (t.promoted) return excluded(r, 'promoted', 'Ad');
-      if (M.ignored.has(handleL)) return excluded(r, 'ignored', 'Ignored author');
+      if (r.ignored) return excluded(r, 'ignored', 'Ignored author');
       if (ageMin > S.maxAgeHours * 60) return excluded(r, 'old', `Older than ${S.maxAgeHours}h`);
       if (t.replyLimited) return excluded(r, 'limited', "You can't reply: the author limited replies");
       if (r.feedback < 0) return excluded(r, 'dismissed', 'You marked this “not for me”');
@@ -211,8 +212,8 @@
         topic.p < 0.25 && !researchAuthor;
       if (onTopic) {
         const why = topic.hits.length ? ` (${topic.hits.slice(0, 3).join(', ')})` : '';
-        // Scales linearly from ×1 at p = 0.5 to the full topicBoost at p = 1.
-        const topicMult = 1 + (S.topicBoost - 1) * (topic.p - 0.5) / 0.5;
+        // Scales linearly from a fifth of topicBoost at p = 0.5 to all of it at p = 0.9.
+        const topicMult = 1 + (S.topicBoost - 1) * U.clamp((topic.p - 0.4) / 0.5, 0, 1);
         // These describe the same interest: use the stronger boost rather than
         // stacking them or letting a new keyword reduce an existing topic boost.
         if (nicheHit === 1) {
@@ -230,7 +231,7 @@
       if (author.tier) valueMods.push(AUTHOR_MODS[author.tier](author));
       if (nicheHit !== 1) nicheHit = onTopic ? 1 : 0;
     }
-    if (M.fav.has(handleL)) valueMods.push(['Favorite author', 1.4]);
+    if (r.favorite) valueMods.push(['Favorite author', 1.4]);
     const muted = M.muted.size ? M.muted(plain) : [];
     if (muted.length) valueMods.push([`Muted keyword: ${muted[0]}`, 0.2]);
     if (t.lang && M.langs.size && !M.langs.has(t.lang) && !M.langs.has(LANG_ALIAS[t.lang]) && !NEUTRAL_LANGS.has(t.lang)) {

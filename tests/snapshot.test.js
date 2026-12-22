@@ -60,3 +60,21 @@ test('writes inherited properties only where they change, others only where they
   assert.match(Snap.styleText({ color: 'rgb(0, 0, 0)' }, null, defaults, ['color']), /^color:rgb\(0, 0, 0\);$/);
   assert.ok(Snap.INHERITED.has('font-family') && !Snap.INHERITED.has('margin-top'));
 });
+
+// Regression: X sets `border: 0 solid` on everything, so a style without a width is a line. Leaving out
+// a width of 0 (the default) made the picture draw every border at the browser's 3px "medium".
+test('a border style always comes with its width', () => {
+  const props = ['border-top-style', 'border-top-width', 'outline-style', 'outline-width'];
+  const defaults = { 'border-top-style': 'none', 'border-top-width': '0px', 'outline-style': 'none', 'outline-width': '0px' };
+  const css = Snap.styleText({ 'border-top-style': 'solid', 'border-top-width': '0px', 'outline-style': 'none', 'outline-width': '0px' }, null, defaults, props);
+  assert.equal(css, 'border-top-style:solid;border-top-width:0px;');
+});
+
+test('text X cuts off after some lines stays cut off', () => {
+  const css = Snap.styleText({ '-webkit-line-clamp': '5', display: 'flow-root' }, null, { '-webkit-line-clamp': 'none', display: 'block' }, ['-webkit-line-clamp', 'display']);
+  assert.match(css, /-webkit-line-clamp:5;/);
+  assert.match(css, /display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;height:auto;$/);
+  // Firefox doesn't list the property, so it is asked for by name.
+  const listed = ['color', 'width'];
+  assert.ok(Snap.propList({ length: 2, item: (i) => listed[i] }).includes('-webkit-line-clamp'));
+});

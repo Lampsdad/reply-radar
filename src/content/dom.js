@@ -1,6 +1,6 @@
 // Reads posts straight from X's rendered page. Used to match badges to posts and
-// as a fallback record when no API data was captured for a post. Also reads your
-// follower count off your profile header (profileFollowers).
+// as a fallback record when no API data was captured for a post. Also reads the account
+// logged in (pageViewer) and your follower count off your profile header (profileFollowers).
 (function (root) {
   'use strict';
   const NS = (root.Clout = root.Clout || {});
@@ -77,6 +77,7 @@
     return out;
   }
 
+  /** X marks an ad with the word "Ad" on an element of its own. */
   function isPromoted(article) {
     for (const s of article.querySelectorAll('span')) {
       const t = s.textContent;
@@ -145,6 +146,62 @@
     return m ? m[1] : null;
   }
 
-  NS.dom = { tweetIdentity, readMetrics, fromArticle, profileFollowers, accountHandle };
+  // The first JSON object in a script's text, from its opening brace to the one that closes it.
+  function firstObject(text) {
+    const start = text.indexOf('{');
+    let depth = 0;
+    let quoted = false;
+    for (let i = start; i >= 0 && i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '\\') i++;
+        else if (c === '"') quoted = false;
+      } else if (c === '"') {
+        quoted = true;
+      } else if (c === '{') {
+        depth++;
+      } else if (c === '}' && --depth === 0) {
+        return text.slice(start, i + 1);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The account logged in, as X wrote it into the page it sent: a user record like parser.js makes, with the
+   * follower count and Premium status that X's later responses only carry once you open your profile.
+   * Null when nobody is logged in or X has changed that part of the page.
+   */
+  function pageViewer(doc) {
+    try {
+      for (const s of doc.querySelectorAll('script:not([src])')) {
+        const text = s.textContent || '';
+        if (!text.startsWith('window.__INITIAL_STATE__=')) continue;
+        const state = JSON.parse(firstObject(text));
+        const id = state.session && state.session.user_id;
+        const u = id && state.entities.users.entities[id];
+        if (!u || typeof u.screen_name !== 'string' || !/^[A-Za-z0-9_]{1,15}$/.test(u.screen_name)) return null;
+        const count = Number(u.followers_count);
+        return {
+          id: String(id),
+          handle: u.screen_name,
+          name: String(u.name || u.screen_name),
+          avatar: typeof u.profile_image_url_https === 'string' ? u.profile_image_url_https : null,
+          followers: u.followers_count != null && Number.isFinite(count) ? count : null,
+          verified: !!(u.is_blue_verified || u.verified),
+          hasVerification: u.is_blue_verified !== undefined,
+        };
+      }
+    } catch (_) { /* not the shape we know */ }
+    return null;
+  }
+
+  /** Is something of X's own on top of the page: a photo or video opened from a post, or a dialog? */
+  function overlayOpen(doc, pathname) {
+    return /\/status\/\d+\/(?:photo|video)\/\d+/.test(pathname || '') ||
+      !!doc.querySelector('#layers [aria-modal="true"], #layers [data-testid="mask"]');
+  }
+
+  NS.dom = { tweetIdentity, readMetrics, fromArticle, isPromoted, profileFollowers, accountHandle, pageViewer, overlayOpen };
   if (typeof module === 'object' && module.exports) module.exports = NS.dom;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

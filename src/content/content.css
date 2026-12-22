@@ -6,6 +6,11 @@
    good/bad on multipliers that clearly help or hurt, amber for the page-only data warning, and green for focus
    rings and the flash frame. The radar mark brings its own colours. No shadows on things at rest, no glows, no pulsing. */
 
+/* Scrollbars follow X's theme, not the system's. */
+#clout-panel, #clout-tooltip { color-scheme: dark; scrollbar-width: thin; }
+.clout-p-list { scrollbar-width: thin; }
+:root[data-clout-theme="light"] :is(#clout-panel, #clout-tooltip) { color-scheme: light; }
+
 :root {
   --clout-font: TwitterChirp, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --clout-accent: #74f56a;
@@ -116,7 +121,17 @@
   align-items: baseline;
   gap: 6px;
 }
-.clout-badge[data-place="float"] .clout-badge-est { margin-top: 0; }
+.clout-badge[data-place="row"] {
+  flex: none;
+  align-self: center;
+  width: auto;
+  margin: 0 8px 0 auto; /* beside the More button, however X spreads the row */
+  padding: 5px 8px;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
+}
+.clout-badge[data-place="float"] .clout-badge-est, .clout-badge[data-place="row"] .clout-badge-est { margin-top: 0; }
 .clout-t-excl {
   padding: 6px 0;
   background: transparent;
@@ -180,6 +195,7 @@ article.clout-flash::after {
   pointer-events: none;
 }
 #clout-tooltip.pinned { pointer-events: auto; }
+#clout-tooltip:focus { outline: none; }
 #clout-tooltip * { box-sizing: border-box; }
 /* Zero-specificity defaults, so the class rules below win. Those set every margin and weight the tooltip's
    elements use, so a page rule on p, dd, ul or b can't leak in either. */
@@ -348,6 +364,7 @@ article.clout-flash::after {
 .clout-p-foot { padding: 10px 16px 12px; border-top: 1px solid var(--clout-rule); color: var(--clout-faint); font-size: 12px; line-height: 16px; }
 #clout-panel.collapsed { width: auto; }
 #clout-panel.collapsed .clout-p-list,
+#clout-panel.collapsed .clout-p-count,
 #clout-panel.collapsed .clout-p-foot { display: none; }
 
 /* ---- copy as image: a camera at the end of X's action bar, drawn like X's own icons (an 18.75px glyph whose
@@ -406,6 +423,8 @@ article.clout-flash::after {
   transition: opacity 180ms ease, transform 240ms var(--clout-ease);
 }
 #clout-toast.show { opacity: 1; transform: translate(-50%, 0); }
+#clout-toast.acts { display: flex; align-items: center; gap: 12px; padding-right: 10px; }
+#clout-toast.acts.show { pointer-events: auto; }
 
 @media (prefers-reduced-motion: reduce) {
   .clout-badge, .clout-p-btn, .clout-tt-actions button, .clout-copy-btn, .clout-copy-btn::before, #clout-toast { transition: none; }
@@ -448,4 +467,4 @@ article.clout-flash::after {
 .clout-c-btn:hover { background: var(--clout-hover); }
 .clout-c-btn.primary { border-color: transparent; background: var(--clout-accent); color: var(--clout-accent-ink); }
 .clout-c-btn.primary:hover { background: var(--clout-accent); filter: brightness(0.92); }
-#clout-catchup.ask { max-width: min(560px, calc(100vw - 32px)); }
+#clout-catchup.ask { max-width: min(680px, calc(100vw - 32px)); }

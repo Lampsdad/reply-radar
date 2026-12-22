@@ -14,7 +14,7 @@
   const U = NS.util;
 
   // [weight, kind, terms]. Matched case-insensitively on whole words;
-  // "word*" also matches longer words, and plurals match automatically.
+  // "word*" also matches longer words, # stands for a number, and plurals match automatically.
   const TERMS = [
     [2.2, 'ai', ['llm', 'large language model', 'language model', 'transformer', 'fine-tune', 'fine-tuning', 'finetun*', 'pretrain*', 'pre-train*',
       'rlhf', 'rlvr', 'reward model', 'post-training', 'lora', 'qlora', 'quantiz*', 'distillation', 'mixture of experts', 'attention head',
@@ -25,11 +25,14 @@
       'agentic', 'ai agent', 'multi-agent', 'multimodal', 'computer vision', 'gpu', 'cuda', 'tpu', 'h100', 'b200', 'training run', 'open weights',
       'open-weight', 'model weights', 'hallucinat*', 'overfit*', 'world model', 'vibe coding', 'coding agent', 'prompt engineering',
       'post training', 'model size', 'unlearning', 'steering vector', 'linear probe', 'adversarial example', 'red-teaming', 'red teaming',
-      'inference provider', 'rtx 5090', '5090', '4090', 'subagent']],
+      'inference provider', 'rtx 5090', '5090', '4090', 'subagent', 'softmax', '#b model', '#b parameter', 'token limit',
+      '机器学习', '深度学习', '大模型', '语言模型', '機械学習', '深層学習', '머신러닝', '딥러닝', 'maschinelles lernen', 'aprendizaje automático',
+      'apprentissage automatique', 'sprachmodell*']],
     [2.0, 'ai', ['openai', 'anthropic', 'deepmind', 'google deepmind', 'meta ai', 'xai', 'mistral', 'hugging face', 'huggingface', 'nvidia',
-      'claude', 'chatgpt', 'gpt', 'gpt-*', 'gemini', 'llama', 'qwen', 'deepseek', 'grok', 'codex', 'copilot', 'pytorch', 'jax', 'vllm', 'kaggle',
+      'claude', 'chatgpt', 'gpt', 'gpt-*', 'gemini', 'llama', 'qwen', 'deepseek', 'grok', 'codex', 'copilot', 'pytorch', 'vllm', 'kaggle',
       'allen ai', 'sakana', 'cohere', 'perplexity', 'midjourney', 'stable diffusion', 'sora', 'kimi', 'moonshot']],
-    [1.2, 'ai', ['ai', 'artificial intelligence', 'model', 'agent', 'prompt', 'dataset', 'algorithm*', 'compute', 'robotics', 'chatbot',
+    [1.2, 'ai', ['ai', 'artificial intelligence', '人工智能', '人工知能', '인공지능', 'künstliche intelligenz', 'inteligencia artificial',
+      'intelligence artificielle', 'model', 'agent', 'prompt', 'dataset', 'algorithm*', 'compute', 'robotics', 'chatbot',
       'automation', 'neuron*', 'cognitive', 'cognition', 'sycophan*', 'reasoning', 'token', 'prompting', 'slop', 'neural',
       'eval', 'training data', 'synthetic data', 'ai-generated', 'parameters', 'activation*', 'latent*', 'logit*', 'gradient*',
       'generaliz*', 'memoriz*', 'probing', 'layers']],
@@ -46,10 +49,16 @@
       'touchdown', 'playoff', 'super bowl', 'onlyfans', 'election', 'democrat', 'democratic', 'republican*', 'maga', 'senator', 'horoscope',
       'zodiac']],
   ];
-  // Acronyms that are ordinary words in lower case ("rag", "moe", "cot"), so
-  // they only count when written in capitals.
+  // Everyday phrases that contain one of the words above but have nothing to do with it.
+  const NOT_EVIDENCE = ['claude monet', 'claude debussy', 'jean-claude', 'claude giroux', 'transformers movie', 'transformers film',
+    'transformers toy', 'transformers one', 'power transformer', 'llama farm', 'llama wool', 'pet llama', 'gemini season', 'gemini rising',
+    'gemini moon', 'gemini sun', 'gemini man', 'paper towel', 'paper bag', 'paper cup', 'paper plate', 'paper cut', 'toilet paper',
+    'wrapping paper', 'lab result', 'lab work', 'blood work', 'role model', 'fashion model', 'business model', 'model train', 'model agency',
+    'estate agent', 'travel agent', 'free agent', 'insurance agent', 'secret agent', 'student loan', 'chocolate lab', 'science fiction'];
+  // Acronyms and names that are ordinary words in lower case ("rag", "moe", "cot") or
+  // people's names ("Jax"), so they only count when written in capitals.
   const ACRONYMS = [
-    [2.2, 'ai', ['RAG', 'MoE', 'SFT', 'DPO', 'GRPO', 'PPO', 'CoT', 'MCP', 'VLM', 'NLP', 'AGI', 'ASI', 'RL']],
+    [2.2, 'ai', ['RAG', 'MoE', 'SFT', 'DPO', 'GRPO', 'PPO', 'CoT', 'MCP', 'VLM', 'NLP', 'AGI', 'ASI', 'RL', 'JAX']],
     [1.2, 'ai', ['ML']],
     [1.8, 'academic', ['ACL']],
   ];
@@ -85,13 +94,15 @@
       // Longest first, or "gpt" would always win over "gpt-*" ("gpt-4o"). One
       // capture group per term, so a match can be traced back to its term.
       const terms = list.slice().sort((a, b) => b.replace(/\*$/, '').length - a.replace(/\*$/, '').length);
-      const alts = terms.map((t) => '(' + (t.endsWith('*') ? U.escapeRe(t.slice(0, -1)) + '[\\p{L}\\p{N}_-]*' : U.escapeRe(t) + '(?:s|es)?') + ')');
-      return { w, kind, terms, re: new RegExp('(?<![\\p{L}\\p{N}_])(?:' + alts.join('|') + ')(?![\\p{L}\\p{N}_])', flags) };
+      const alts = terms.map((t) => '(' + (t.endsWith('*') ? U.escapeRe(t.slice(0, -1)) + '[\\p{L}\\p{N}_-]*'
+        : U.escapeRe(t).replace('#', '\\d+(?:\\.\\d+)?') + '(?:s|es)?') + ')');
+      return { w, kind, terms, re: new RegExp(U.WORD_START + '(?:' + alts.join('|') + ')' + U.WORD_END, flags) };
     });
   }
   // Strongest groups first. Each match blanks its span, so "ai agents" counts
   // once instead of also counting as "ai" and "agents".
   const GROUPS = [...compile(TERMS, 'giu'), ...compile(ACRONYMS, 'gu')].sort((a, b) => Math.abs(b.w) - Math.abs(a.w));
+  const NOT_EVIDENCE_RE = compile([[0, null, NOT_EVIDENCE]], 'giu')[0].re;
 
   /** Sum term weights by kind; each distinct term counts once. */
   function evidence(text, domains) {
@@ -105,7 +116,7 @@
       sums[kind] += w;
       hits.push({ term, w, kind });
     };
-    let rest = String(text || '');
+    let rest = String(text || '').replace(NOT_EVIDENCE_RE, (m) => ' '.repeat(m.length));
     for (const { w, kind, terms, re } of GROUPS) {
       re.lastIndex = 0;
       rest = rest.replace(re, (m, ...groups) => {

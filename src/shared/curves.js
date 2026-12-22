@@ -14,9 +14,11 @@
 // which does not depend on how big the post is, so (T, k) are fitted to all such
 // pairs (robust squared loss) by a grid search refined with a pattern search,
 // globally and per follower bucket once a bucket has enough pairs. Reach
-// (lifetime views per follower) comes from older posts as views / F(age): a
-// per-bucket median of its log, shrunk toward the default curve while data is
-// scarce.
+// (lifetime views per follower) comes from posts first seen young and read again
+// later, as views / F(age): a per-bucket median of its log, shrunk toward the
+// default curve while data is scarce and kept near it. A post that reaches your
+// feed when it is hours old is mostly there because it did well, so those would
+// teach that every small account goes viral.
 (function (root) {
   'use strict';
   const NS = (root.Clout = root.Clout || {});
@@ -53,8 +55,13 @@
 
   // Reach fit
   const REACH_MIN_FOLLOWERS = 50;
-  const REACH_MIN_AGE = 60;
+  const REACH_FIRST_AGE = 30; // first seen at most this old, before it was clear how the post would do...
+  const REACH_MIN_AGE = 60; // ...and read again at least this old
   const REACH_PRIOR_N = 30; // the default curve counts as this many posts
+  // Seeing a post again still favours the ones that spread, so the learned rate stays between a
+  // quarter and double the default.
+  const REACH_LOWEST = Math.log(1 / 4);
+  const REACH_HIGHEST = Math.log(2);
   const REACH_RATE_MIN = 0.003; // safety clamp on lifetime views per follower
   const REACH_RATE_MAX = 3;
 
@@ -371,14 +378,15 @@
       : { method: 'default', T: null, k: null, pairs: X.n };
     const shapes = fits ? fits.buckets : BUCKETS.map(() => null);
 
-    // Reach: lifetime views of posts old enough to judge = views / F(age).
+    // Reach: lifetime views of posts old enough to judge = views / F(age), on the learned curve only.
     const shapeModel = { shape, buckets: shapes.map((s) => ({ shape: s })) };
     const logReach = BUCKETS.map(() => []);
-    for (const tr of list) {
+    for (const tr of fits ? list : []) {
       const s = tr && tr.s;
-      if (!(tr && tr.f >= REACH_MIN_FOLLOWERS) || !Array.isArray(s) || !s.length) continue;
+      if (!(tr && tr.f >= REACH_MIN_FOLLOWERS) || !Array.isArray(s) || s.length < 2) continue;
+      const first = s[0]; // never thinned out or replaced (addSample)
       const last = s[s.length - 1];
-      if (!last || !(last[0] >= REACH_MIN_AGE) || !(last[1] > 0)) continue;
+      if (!first || !(first[0] <= REACH_FIRST_AGE) || !last || !(last[0] >= REACH_MIN_AGE) || !(last[1] > 0)) continue;
       const i = bucketIndex(tr.f);
       const sh = shapeFor(shapeModel, tr.f, fallbackT);
       logReach[i].push(Math.log(last[1] / cdf(last[0], sh.T, sh.k) / tr.f));
@@ -390,12 +398,13 @@
       shape,
       buckets: BUCKETS.map((b, i) => {
         const cnt = logReach[i].length;
+        const def = LN_DEFAULT_AT[i];
+        const learned = cnt ? (cnt * U.median(logReach[i]) + REACH_PRIOR_N * def) / (cnt + REACH_PRIOR_N) : null;
         return {
           lo: b.lo, hi: b.hi, center: b.center, label: b.label,
           shape: shapes[i],
-          logReach: cnt
-            ? (cnt * U.median(logReach[i]) + REACH_PRIOR_N * LN_DEFAULT_AT[i]) / (cnt + REACH_PRIOR_N)
-            : null,
+          logReach: cnt ? U.clamp(learned, def + REACH_LOWEST, def + REACH_HIGHEST) : null,
+          capped: cnt > 0 && learned > def + REACH_HIGHEST, // summary() says so
           n: cnt,
         };
       }),
@@ -415,12 +424,6 @@
    * through the bucket centres, following the default curve's slope beyond the end centres.
    */
   function reachRate(model, followers) {
-    const raw = rawReachRate(model, followers);
-    return raw == null ? null : U.clamp(raw, REACH_RATE_MIN, REACH_RATE_MAX);
-  }
-
-  // reachRate before its safety clamp, so summary() can say when the clamp binds.
-  function rawReachRate(model, followers) {
     if (followers == null || !Number.isFinite(+followers)) return null;
     const f = Math.max(+followers, 1);
     const x = Math.log10(f);
@@ -436,7 +439,7 @@
       const u = (x - BUCKETS[i].center) / (BUCKETS[i + 1].center - BUCKETS[i].center);
       ln = y(i) + u * (y(i + 1) - y(i));
     }
-    return Math.exp(ln);
+    return U.clamp(Math.exp(ln), REACH_RATE_MIN, REACH_RATE_MAX);
   }
 
   /**
@@ -473,14 +476,14 @@
       buckets: BUCKETS.map((b, i) => ({
         label: b.label,
         reachPerFollower: reachRate(model, Math.pow(10, b.center)),
-        // The learned rate is above the ceiling, and reachPerFollower shows the ceiling.
-        capped: rawReachRate(model, Math.pow(10, b.center)) > REACH_RATE_MAX,
+        // What your feed suggests is above the ceiling, and reachPerFollower shows the ceiling.
+        capped: !!(mb[i] && mb[i].capped),
         n: (mb[i] && mb[i].n) || 0,
         shapeT: mb[i] && validShape(mb[i].shape) ? mb[i].shape.T : null,
       })),
     };
   }
 
-  NS.curves = { addSample, prune, fit, F, reachRate, defaultReachRate, project, summary, BUCKETS, REACH_RATE_MAX };
+  NS.curves = { addSample, prune, fit, F, reachRate, defaultReachRate, project, summary, BUCKETS };
   if (typeof module === 'object' && module.exports) module.exports = NS.curves;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

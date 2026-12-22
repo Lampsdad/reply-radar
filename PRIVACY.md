@@ -2,32 +2,37 @@
 
 _Last updated: December 21, 2026_
 
-Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics.
+Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics. The welcome screen says what it reads and keeps, and nothing is read or stored until you answer it.
 
 ## What it reads
 
-On `x.com` and `twitter.com` it reads the data X already sends your browser to show you posts, profiles and notifications (X's own API responses and the page itself). It does not make extra requests to X to collect data, and it does not read any other website.
+On `x.com` and `twitter.com` it reads the data X already sends your browser to show you posts, profiles and notifications (X's own API responses and the page itself). That includes which account is logged in, with its follower count and Premium status. It does not make extra requests to X to collect data, it does not read your messages or passwords, and it does not read any other website.
 
-When you use **Copy as image**, it re-reads the pictures and fonts of that post from X's servers, as the page already does, to draw the image in your tab.
+Two things load files from X's own servers, as the page itself does: **Copy as image** re-reads the pictures and fonts of that post to draw the image in your tab, and the panel shows the profile pictures of the posts it lists. The extension's own pages (the popup and the insights page) use fonts that come with the extension and load nothing from the network.
 
 ## What it stores
 
 Everything below stays in your browser's local extension storage (`storage.local`) on your computer:
 
-- your settings, and the handle, follower count and Premium status of your own account;
+- your settings, and the handle, name, profile picture address, follower count and Premium status of your own account;
+- your follower count over time (at most one reading every 2 hours), to estimate how reply views turn into followers;
 - a log of your replies and of your original and quote posts, with their view counts and the score each reply had when you made it;
 - statistics about posts and authors you scrolled past, used to learn view curves, reply visibility, your interests and reply targets;
 - your *More like this* / *Not for me* ratings.
 
-You can see what it has learned on the insights page, export all of it as a JSON file (**Settings → Data → Export backup**), and delete it (**Settings → Delete or reset**, or by removing the extension).
+If you use more than one account, each entry also notes which of them made it, so their numbers stay apart.
+
+You can see what it has learned on the insights page, export all of it as a JSON file (**Settings → Data → Export backup**), and delete it: **Settings → Delete or reset** clears parts of it or everything, and removing the extension removes all of it.
 
 ## What it shares
 
 Nothing. Reply Radar sends no data to its developers or to anyone else. It contains no analytics, tracking, advertising or remote code. A backup file only goes where you save it.
 
-## Updates (Firefox)
+Its use of what it reads complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including the Limited Use requirements: the data is used only to score posts and show you your own results, is never sold or transferred, is never used for advertising or credit decisions, and is never seen by a person other than you.
 
-The signed Firefox add-on updates itself. About once a day, Firefox downloads `updates.json` from this project's latest GitHub release and, when it lists a newer version, the signed `.xpi` from the same release. GitHub sees these requests the way it sees any download (your IP address and browser); nothing from Reply Radar's data is sent. Chrome, Brave and Edge don't check for updates of an extension installed from a ZIP.
+## Updates
+
+An extension installed from a browser's store is updated by that store. The signed Firefox add-on from this project's GitHub releases updates itself. About once a day, Firefox downloads `updates.json` from this project's latest GitHub release and, when it lists a newer version, the signed `.xpi` from the same release. GitHub sees these requests the way it sees any download (your IP address and browser); nothing from Reply Radar's data is sent. Chrome, Brave and Edge don't check for updates of an extension installed from a ZIP.
 
 ## What it does on X
 

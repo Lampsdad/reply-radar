@@ -34,6 +34,7 @@
   // apart, so every logged point is usable, and MAX_FOLLOWER_POINTS spans at least a year.
   const FOLLOWER_LOG_GAP_MS = 2 * 3600 * 1000;
   const MAX_PENDING = 60; // page payloads held while boot loads storage
+  const MAX_WAITING = 12; // and while the welcome prompt waits for an answer
   // Catch-up: "#rr-catchup=<days>" on your Replies tab or profile scrolls it for you. X's Replies
   // tab lists only replies (and posts you continued in a thread), so a Replies-tab catch-up goes
   // on to your Posts tab; "&after=<replies>.<rebuilt>" carries its counts into that one's summary.
@@ -50,6 +51,7 @@
   const CATCHUP_STEP_MS = 1800; // one scroll per step, about the pace of reading
   const CATCHUP_IDLE_STEPS = 8; // steps in a row without a new post of yours: X has nothing older
   const CATCHUP_MAX_MS = 20 * 60 * 1000;
+  const IMPORT_BEAT_MS = 30 * 1000; // how often a first import says it is still running
   const BG_SAMPLE_RATE = 15; // 1 in 15 newly seen posts is a background example for the interest model
 
   const store = NS.store.createStore({
@@ -57,7 +59,8 @@
       replyLog: {}, authorStats: {}, curveTracks: {}, threadObs: {},
       followerLog: [], postLog: {}, myPosts: {}, relevance: Relevance.empty(),
     },
-    delays: { curveTracks: 30000, threadObs: 30000, relevance: 10000 },
+    // The logs you'd miss (a new reply, a vote) are flushed at once where they change; these are for the rest.
+    delays: { curveTracks: 30000, threadObs: 30000, authorStats: 30000, relevance: 10000, replyLog: 10000, postLog: 10000 },
   });
   const D = store.data;
 
@@ -89,7 +92,11 @@
     cache: new Map(), // post id -> record, oldest first
     replied: new Set(), // ids of posts you replied to
     seen: new Set(), // post ids seen this session
+    shown: new Set(), // ids of posts that were on the page in this tab: the panel ranks these
+    own: new Map(), // your posts X sent this tab, id -> { kind: 'reply' | 'post' | 'part', rebuilt }
+    notedL: null, // the handle whose follower count this tab has read from X's data
     batches: 0,
+    onPage: false, // the page can be drawn on (startDom ran)
   };
 
   const alive = () => {
@@ -103,9 +110,10 @@
     if (!alive()) return;
     try { await ext.storage.local.remove(key); } catch (_) { /* extension reloaded */ }
   }
+  // Takes effect here at once; storage gets the patch only, on top of what other tabs have saved by then.
   function saveSettings(patch) {
     state.settings = Settings.normalize({ ...state.settings, ...patch });
-    storageSet({ settings: state.settings });
+    return alive() ? Settings.save(patch).catch(() => {}) : Promise.resolve();
   }
 
   const me = () => Settings.effectiveMe(state.settings, state.profile);
@@ -125,8 +133,11 @@
   const safeKey = (k) => typeof k === 'string' && k !== '__proto__';
   const feedbackMap = () => (D.relevance && D.relevance.fb) || {};
 
+  // Your data without what other accounts of yours made.
+  const mine = () => Learn.forAccount(D, me().id);
+
   function refreshReplied() {
-    state.replied = new Set(Object.values(D.replyLog).map((e) => e && e.parentId).filter(Boolean));
+    state.replied = new Set(Object.values(mine().replyLog).map((e) => e && e.parentId).filter(Boolean));
   }
 
   let refitTimer = 0;
@@ -137,7 +148,7 @@
   function refit() {
     refitTimer = 0;
     try {
-      state.models = Learn.fitAll(D, state.settings);
+      state.models = Learn.fitAll(mine(), state.settings);
     } catch (err) {
       console.debug('[Reply Radar] refit failed', err);
     }
@@ -148,11 +159,11 @@
 
   document.addEventListener('clout:payload', (e) => {
     if (typeof e.detail !== 'string' || !checkAlive()) return;
-    if (state.ready) {
+    if (state.ready && agreed()) {
       ingest(e.detail);
     } else {
       state.pending.push(e.detail);
-      if (state.pending.length > MAX_PENDING) state.pending.shift();
+      if (state.pending.length > (state.ready ? MAX_WAITING : MAX_PENDING)) state.pending.shift();
     }
   });
   const announce = () => document.dispatchEvent(new CustomEvent('clout:content-ready'));
@@ -214,18 +225,21 @@
       for (const k of state.cache.keys()) {
         if (drop-- <= 0) break;
         state.cache.delete(k);
+        state.shown.delete(k);
       }
     }
   }
 
   /** Keep a follower history for attribution (readings at least FOLLOWER_LOG_GAP_MS apart). */
-  function logFollowers(n) {
+  function logFollowers(n, id = null) {
     const now = Date.now();
-    const last = D.followerLog[D.followerLog.length - 1];
-    if (last && now - last[0] < FOLLOWER_LOG_GAP_MS) return;
+    const due = (log) => {
+      const last = log.findLast((p) => !id || !p[2] || p[2] === id);
+      return !last || now - last[0] >= FOLLOWER_LOG_GAP_MS;
+    };
+    if (!due(D.followerLog)) return;
     store.mutate('followerLog', (log) => {
-      const l = log[log.length - 1];
-      if (!l || now - l[0] >= FOLLOWER_LOG_GAP_MS) log.push([now, n]);
+      if (due(log)) log.push(id ? [now, n, id] : [now, n]);
       if (log.length > MAX_FOLLOWER_POINTS) log.splice(0, log.length - MAX_FOLLOWER_POINTS);
     });
   }
@@ -239,15 +253,52 @@
     const followers = u.followers ?? (same ? p.followers : null);
     const followersFrom = u.followers != null ? 'api' : same ? p.followersFrom : undefined;
     const premium = u.hasVerification ? u.verified : same ? p.premium : u.verified;
-    if (u.followers != null) logFollowers(u.followers);
+    if (u.followers != null) {
+      logFollowers(u.followers, u.id);
+      state.notedL = handleL;
+    }
     const avatar = u.avatar || p.avatar || null;
-    if (same && p.followers === followers && p.followersFrom === followersFrom && p.premium === premium && p.avatar === avatar) return;
+    const id = u.id || (same && p.id) || null;
+    if (same && p.id === id && p.followers === followers && p.followersFrom === followersFrom && p.premium === premium && p.avatar === avatar) return;
     state.profile = {
-      handleL, handle: u.handle, id: u.id, name: u.name, avatar,
+      handleL, handle: u.handle, id, name: u.name, avatar,
       followers, followersFrom, premium, updatedAt: Date.now(),
     };
     storageSet({ profile: state.profile });
+    if (id !== p.id) { // now it is known which entries are this account's
+      tagEntries();
+      refreshReplied();
+      scheduleRefit();
+    }
     schedulePanel();
+  }
+
+  let viewer; // undefined until the page has loaded
+  /** The account logged in as X wrote it into this page (Dom.pageViewer), or null. */
+  function pageViewer() {
+    if (viewer === undefined && document.readyState !== 'loading') viewer = Dom.pageViewer(document);
+    return viewer || null;
+  }
+  const accountHandle = () => Dom.accountHandle(document) || (pageViewer() || {}).handle || null;
+
+  // Your follower count and Premium status come with the page. X's later responses have them only
+  // where your own posts or profile are shown; those are newer, so they win.
+  function noteViewer() {
+    const v = pageViewer();
+    if (v && v.handle.toLowerCase() !== state.notedL) noteUser(v);
+  }
+
+  /** Entries logged before Reply Radar told accounts apart belong to the account it was logging. */
+  function tagEntries() {
+    const { id } = me();
+    if (!id) return;
+    for (const key of ['replyLog', 'postLog']) {
+      if (!Object.values(D[key]).some((e) => e && !e.by)) continue;
+      store.mutate(key, (log) => { for (const e of Object.values(log)) if (e && !e.by) e.by = id; });
+    }
+    if (D.followerLog.some((p) => Array.isArray(p) && !p[2])) {
+      store.mutate('followerLog', (log) => { for (const p of log) if (Array.isArray(p) && !p[2]) p[2] = id; });
+    }
   }
 
   /** Fallback for when X's data carries no follower count: read it off your profile header. */
@@ -258,7 +309,7 @@
     if (p.followers != null && p.followersFrom !== 'page') return; // an exact API count wins
     const n = Dom.profileFollowers(document, handleL);
     if (n == null) return;
-    logFollowers(n);
+    logFollowers(n, p.id);
     // Only a new reading is written. Another tab's page may show a different count,
     // and re-asserting ours over each of its writes would loop between the tabs.
     const last = state.pageFollowers;
@@ -333,16 +384,19 @@
       }
 
       if (handleL === meL) {
-        if (catchup.active) {
-          noteCatchup(t);
-          if (t.createdAt) mineAt.push(t.createdAt);
+        if (catchup.active && t.createdAt) mineAt.push(t.createdAt);
+        const own = { kind: 'post', rebuilt: false };
+        if (t.inReplyToId) {
+          if ((t.inReplyToHandle || '').toLowerCase() === meL || (t.inReplyToUserId && t.inReplyToUserId === t.authorId)) {
+            own.kind = 'part'; // you continuing your own thread
+            noteThreadPart(t);
+          } else {
+            own.kind = 'reply';
+            own.rebuilt = recordMyReply(t, isCreate, batch, earlier) || !!(state.own.get(t.id) || {}).rebuilt;
+            noteOwnConversationReply(t); // answering a commenter under one of your posts
+          }
         }
-        if (!t.inReplyToId) continue; // logged above
-        if ((t.inReplyToHandle || '').toLowerCase() === meL || (t.inReplyToUserId && t.inReplyToUserId === t.authorId)) noteThreadPart(t);
-        else {
-          recordMyReply(t, isCreate, batch, earlier);
-          noteOwnConversationReply(t); // answering a commenter under one of your posts
-        }
+        if (state.own.size < MAX_SEEN) state.own.set(t.id, own);
         continue;
       }
       // Someone replying directly to one of your posts.
@@ -476,16 +530,18 @@
     }
   }
 
+  /** Log one of your replies. True if its reply-time score had to be rebuilt just now. */
   function recordMyReply(t, isCreate, batch, earlier = new Map()) {
     const prev = ownGet(D.replyLog, t.id);
     const parent = batch.get(t.inReplyToId) || state.cache.get(t.inReplyToId);
     const text = t.displayText != null ? t.displayText : t.text || '';
     const patch = {
       id: t.id,
+      by: t.authorId,
       parentId: t.inReplyToId,
       parentHandle: t.inReplyToHandle,
       createdAt: t.createdAt,
-      text: String(text).slice(0, 280),
+      text: Parser.readable(text, t.links).slice(0, 280),
       style: Coach.styleOf(text, { hasMedia: t.hasMedia, urlCount: t.urlCount || 0 }),
       metrics: { views: t.views, likes: t.likes, replies: t.replies, retweets: t.retweets, observedAt: t.capturedAt },
     };
@@ -495,7 +551,6 @@
     if (!(prev && prev.snapshot)) {
       const snapshot = replySnapshot(t, parent, earlier.get(t.inReplyToId), isCreate);
       if (snapshot) patch.snapshot = snapshot;
-      if (snapshot && snapshot.est && catchup.active) catchup.rebuilt++;
     }
     // Replying is the strongest "I want posts like this" signal.
     if (!prev && parent && state.settings.useRelevance) {
@@ -521,6 +576,7 @@
       store.flush(['replyLog', 'relevance']);
       scheduleRefit();
     }
+    return !!(patch.snapshot && patch.snapshot.est);
   }
 
   /**
@@ -593,9 +649,10 @@
     const style = Coach.styleOf(text, { hasMedia: mediaTypes.length > 0, urlCount: t.urlCount || 0 });
     const base = {
       id: t.id,
+      by: t.authorId,
       kind: t.isQuote ? 'quote' : 'post',
       createdAt: t.createdAt,
-      text: String(text).slice(0, 4000),
+      text: Parser.readable(text, t.links).slice(0, 4000),
       len: style.len,
       mediaTypes,
       urlCount: t.urlCount || 0,
@@ -680,9 +737,13 @@
   function onFeedback(id, action) {
     const t = state.cache.get(id);
     if (action === 'favorite' || action === 'ignore') {
+      // Both switch off again on a second click, and an author is never on both lists.
       if (!t) return;
-      const key = action === 'favorite' ? 'favoriteAuthors' : 'ignoredAuthors';
-      saveSettings({ [key]: [...state.settings[key], t.handle] });
+      const S = state.settings;
+      const [key, other] = action === 'favorite' ? ['favoriteAuthors', 'ignoredAuthors'] : ['ignoredAuthors', 'favoriteAuthors'];
+      const without = (list) => list.filter((h) => h.toLowerCase() !== t.handle.toLowerCase());
+      const on = without(S[key]).length < S[key].length;
+      saveSettings(on ? { [key]: without(S[key]) } : { [key]: [...S[key], t.handle], [other]: without(S[other]) });
       repaintAll();
       return;
     }
@@ -750,17 +811,35 @@
     return rec;
   }
 
+  // Some ads carry no link to their post, so there is no id to look them up by.
+  const AD = { id: 'ad' };
+  const AD_RESULT = { excluded: 'promoted', excludedLabel: 'Ad', score: null, est: 0, flags: [] };
+
   function render() {
     if (!state.ready || !document.body || !checkAlive()) return;
-    noteFollowersFromPage();
-    if (holdUi()) return; // first run: the welcome prompt comes before badges
+    if (agreed()) {
+      noteViewer();
+      noteFollowersFromPage();
+    }
+    if (holdUi()) { // first run: the welcome prompt comes before badges
+      welcome();
+      return;
+    }
+    adoptHandle();
+    checkAccount();
+    if (Dom.overlayOpen(document, location.pathname) !== overlay) updatePanel();
     const c = ctx();
     for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
       if (state.settings.showCopyButton) UI.addCopyButton(article);
       const ident = Dom.tweetIdentity(article);
-      if (!ident) continue;
+      if (!ident) {
+        if (Dom.isPromoted(article)) UI.decorate(article, AD, AD_RESULT, state.settings);
+        else UI.undecorate(article);
+        continue;
+      }
       const rec = recordFor(article, ident);
       if (!rec) continue;
+      state.shown.add(rec.id);
       const res = Scoring.scoreTweet(rec, c);
       if (!res.excluded) res.quoteHistory = NS.reach.estimateQuote(state.models.quote, rec, c.now);
       UI.decorate(article, rec, res, state.settings);
@@ -772,7 +851,8 @@
     const c = ctx();
     const scored = [];
     for (const t of state.cache.values()) {
-      if (state.replied.has(t.id)) continue;
+      // X sends more posts than it shows (whole conversations, the next page): rank what you could have seen.
+      if (!state.shown.has(t.id) || state.replied.has(t.id)) continue;
       const r = Scoring.scoreTweet(t, c);
       if (!r.excluded) scored.push({ t, r });
     }
@@ -803,16 +883,25 @@
     if (!panelTimer) panelTimer = setTimeout(() => { panelTimer = 0; updatePanel(); }, 1000);
   }
 
+  let overlay = false; // X's photo viewer or a dialog is open: the panel would sit on top of it
+
   function updatePanel() {
-    if (!state.ready || !UI.panel.el) return;
-    UI.panel.apply(state.settings);
-    if (holdUi()) {
-      UI.panel.el.style.display = 'none'; // first run: the welcome prompt comes before the panel
-      return;
-    }
-    if (!state.settings.showPanel || state.settings.panelCollapsed || document.hidden) return;
+    if (!state.ready || !state.onPage || timers.orphaned) return;
+    const S = state.settings;
+    overlay = Dom.overlayOpen(document, location.pathname);
+    const hidden = overlay || holdUi(); // first run: the welcome prompt comes before the panel
+    UI.panel.apply(S, { hidden });
+    if (hidden || !S.showPanel || S.panelCollapsed || document.hidden) return;
     const { items, candidates } = topList(PANEL_SIZE);
-    UI.panel.update(items, { candidates, tracked: state.cache.size, models: state.models });
+    UI.panel.update(items, { candidates, tracked: state.shown.size, models: state.models, note: panelNote() });
+  }
+
+  /** What the panel's last line has to say about whose numbers these are. */
+  function panelNote() {
+    const who = me();
+    const here = (accountHandle() || '').toLowerCase();
+    if (who.handleL && here && here !== who.handleL) return `logging @${who.handle} only`;
+    return who.followersSource === 'default' ? 'open your profile once so it learns your follower count' : '';
   }
 
   // ---------------------------------------------- panel and badge handlers --
@@ -828,7 +917,7 @@
   const handlers = {
     onCollapse(collapsed) {
       saveSettings({ panelCollapsed: collapsed });
-      UI.panel.apply(state.settings);
+      updatePanel(); // the list isn't kept up to date while it is folded
     },
     onMove(pos) {
       saveSettings({ panelPos: pos });
@@ -854,16 +943,9 @@
   // The Replies tab doesn't list your standalone posts, so once it is done the same catch-up
   // runs on your Posts tab (the profile itself), and that pass reports both.
 
-  const catchup = { active: false, ids: new Set(), replies: 0, posts: 0, rebuilt: 0, oldest: null, idle: 0, lastCount: 0, timer: 0, after: null };
+  const catchup = { active: false, hop: false, oldest: null, idle: 0, lastCount: 0, timer: 0, after: null };
   const REPLIES_TAB = '/with_replies';
   const onRepliesTab = () => catchup.path.toLowerCase().endsWith(REPLIES_TAB);
-
-  function noteCatchup(t) {
-    if (catchup.ids.has(t.id)) return;
-    catchup.ids.add(t.id);
-    if (t.inReplyToId) catchup.replies++;
-    else catchup.posts++;
-  }
 
   // How far back the scroll has got: the median age of your posts in the newest batch. A pinned
   // post, or an old post of yours shown above a new reply in its thread, is older than the rest
@@ -875,16 +957,29 @@
 
   const fmtDay = (t) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 
+  // Everything of yours X has sent this tab, the page it opened with included. Later parts of your own
+  // threads are neither replies to someone nor posts of their own.
+  function catchupCounts() {
+    const n = { reply: 0, post: 0, part: 0, rebuilt: 0 };
+    for (const o of state.own.values()) {
+      n[o.kind]++;
+      if (o.rebuilt) n.rebuilt++;
+    }
+    return n;
+  }
+
   // Replies come from the Replies tab, posts from the Posts tab: a pass reports only what its tab lists
   // (the Replies tab also shows a few posts, and the Posts tab a few thread replies, which would double up).
   function catchupSummary() {
-    const replies = catchup.after ? catchup.after.replies : catchup.replies;
-    const rebuiltN = catchup.rebuilt + (catchup.after ? catchup.after.rebuilt : 0);
+    const { countOf } = NS.util;
+    const n = catchupCounts();
+    const replies = catchup.after ? catchup.after.replies : n.reply;
+    const rebuiltN = n.rebuilt + (catchup.after ? catchup.after.rebuilt : 0);
     const parts = [];
-    if (onRepliesTab() || catchup.after) parts.push(`${replies} ${replies === 1 ? 'reply' : 'replies'}`);
-    if (!onRepliesTab()) parts.push(`${catchup.posts} ${catchup.posts === 1 ? 'post' : 'posts'}`);
-    const back = catchup.oldest ? `, back to ${fmtDay(catchup.oldest)}` : '';
-    const rebuilt = rebuiltN ? ` ${rebuiltN} reply ${rebuiltN === 1 ? 'score' : 'scores'} rebuilt.` : '';
+    if (onRepliesTab() || catchup.after) parts.push(countOf(replies, 'reply', 'replies'));
+    if (!onRepliesTab()) parts.push(countOf(n.post, 'post', 'posts'));
+    const back = catchup.oldest ? `, back to about ${fmtDay(catchup.oldest)}` : '';
+    const rebuilt = rebuiltN ? ` ${countOf(rebuiltN, 'reply score', 'reply scores')} rebuilt.` : '';
     return `${parts.join(' and ')}${back}.${rebuilt}`;
   }
 
@@ -893,10 +988,11 @@
     const path = location.pathname;
     if (!meL || (path.split('/')[1] || '').toLowerCase() !== meL) return; // only your own profile
     Object.assign(catchup, {
-      active: true, days, path, until: Date.now() - days * 864e5, startedAt: Date.now(),
-      ids: new Set(), replies: 0, posts: 0, rebuilt: 0, oldest: null, idle: 0, lastCount: 0, after,
+      active: true, hop: false, days, path, until: Date.now() - days * 864e5, startedAt: Date.now(),
+      oldest: null, idle: 0, lastCount: 0, after,
     });
-    UI.catchup.show(() => stopCatchup('stopped'));
+    importBeat();
+    UI.catchup.show(() => (catchup.hop ? cancelHop() : stopCatchup('stopped')));
     UI.catchup.update(onRepliesTab() ? `Reading your replies from the past ${days} days (your posts are next)…`
       : `Reading your posts from the past ${days} days…`);
     catchup.timer = setTimeout(catchupStep, CATCHUP_START_MS);
@@ -908,12 +1004,13 @@
     if (location.pathname !== catchup.path) return stopCatchup('left');
     if (catchup.oldest != null && catchup.oldest <= catchup.until) return stopCatchup('reached');
     if (Date.now() - catchup.startedAt > CATCHUP_MAX_MS) return stopCatchup('time');
+    importBeat();
     if (document.hidden) {
       // X loads nothing in a background tab: wait without counting it as the end.
       UI.catchup.update(`Paused while this tab is in the background. Read so far: ${catchupSummary()}`);
     } else {
-      catchup.idle = catchup.ids.size === catchup.lastCount ? catchup.idle + 1 : 0;
-      catchup.lastCount = catchup.ids.size;
+      catchup.idle = state.own.size === catchup.lastCount ? catchup.idle + 1 : 0;
+      catchup.lastCount = state.own.size;
       if (catchup.idle >= CATCHUP_IDLE_STEPS) return stopCatchup('end');
       window.scrollTo(0, document.documentElement.scrollHeight);
       UI.catchup.update(`Reading… ${catchupSummary()}`);
@@ -929,54 +1026,95 @@
     // Replies done (not stopped by you): save everything, then read the Posts tab for the same period.
     if (onRepliesTab() && reason !== 'stopped' && reason !== 'left') {
       const posts = catchup.path.slice(0, -REPLIES_TAB.length);
+      const n = catchupCounts();
+      catchup.hop = true; // Stop still works until the tab has moved on
       UI.catchup.update(`Replies done: ${catchupSummary()} Opening your Posts tab…`);
       // Without a key (it couldn't be saved) the Posts tab asks before it carries on.
       store.flush()
-        .then(() => Settings.authorizeLink())
+        .then(() => (catchup.hop ? Settings.authorizeLink() : ''))
         .catch(() => '')
-        .then((k) => location.replace(`${posts}#rr-catchup=${catchup.days}&after=${catchup.replies}.${catchup.rebuilt}${k ? '&k=' + k : ''}`));
+        .then((k) => { if (catchup.hop) location.replace(`${posts}#rr-catchup=${catchup.days}&after=${n.reply}.${n.rebuilt}${k ? '&k=' + k : ''}`); });
       return;
     }
+    endCatchup(reason);
+  }
+
+  // Leave this page where it is, although it may already be on its way to the next one.
+  function stopMoving() {
+    storageRemove(Settings.LINK_KEY);
+    try { window.stop(); } catch (_) { /* nothing was loading */ }
+  }
+
+  function cancelHop() {
+    catchup.hop = false;
+    stopMoving();
+    endCatchup('stopped');
+  }
+
+  function endCatchup(reason) {
     store.flush(['replyLog', 'postLog', 'relevance']);
     scheduleRefit(500);
-    if (reason !== 'left') finishOnboarding('imported', { keepBox: true });
-    if (reason === 'left') {
-      UI.catchup.hide();
-      return;
-    }
-    const why = {
-      reached: `Reached ${catchup.days} days back.`,
-      end: 'X has nothing older to show.',
-      time: 'Stopped after 20 minutes; open it again to read further back.',
-      stopped: 'Stopped.',
-    }[reason] || '';
-    UI.catchup.finish(`Done: ${catchupSummary()} ${why}`.replace(/\s+/g, ' ').trim());
+    finishOnboarding('imported', { keepBox: true });
+    const n = catchupCounts();
+    const nothing = !n.reply && !n.post && !(catchup.after && catchup.after.replies);
+    const read = catchupSummary();
+    UI.catchup.finish({
+      reached: `Done: read ${read} That covers the past ${catchup.days} days.`,
+      end: nothing ? 'Done: X showed no replies or posts of yours to read.' : `Done: read ${read} X has nothing older to show.`,
+      time: `Done: read ${read} It stops after 20 minutes.`,
+      stopped: `Stopped. Read ${read}`,
+      left: `Stopped, because you opened another page. Read ${read}`,
+    }[reason]);
   }
 
   // ------------------------------------------- first run and one-click import --
   // The first time Reply Radar runs (Settings.onboardingPending), X shows one prompt, before any
   // badge or panel: import your history, or not now. Import, and the insights page's
-  // "Import from X", open X with "#rr-import=<days>": the account logged in is read off X's side
-  // bar (your handle in settings is set to it, so the default can't import someone else), then
+  // "Import from X", open X with "#rr-import=<days>": the account logged in is read off the page
+  // (your handle in settings is set to it, so the default can't import someone else), then
   // its Replies tab is caught up, followed by its Posts tab.
 
   const holdUi = () => Settings.onboardingPending(state.onboarding, D);
+
+  // The prompt says what Reply Radar reads and keeps, so nothing is before you answer it. What X sends
+  // meanwhile waits in memory (state.pending): the posts on screen count as soon as you do.
+  const agreed = () => !holdUi() || Settings.importing(state.onboarding);
+  function takeIn() {
+    if (state.ready && agreed()) for (const d of state.pending.splice(0)) ingest(d);
+  }
 
   function finishOnboarding(how, { keepBox = false } = {}) {
     const was = holdUi();
     if (!(state.onboarding && state.onboarding.done)) {
       state.onboarding = { done: true, how, at: Date.now() };
       storageSet({ onboarding: state.onboarding });
+      adoptHandle(); // first, so your own posts are known as yours
+      takeIn();
     }
     if (!keepBox) UI.catchup.hide();
     if (was) repaintAll();
   }
 
-  function welcomePrompt() {
-    UI.catchup.ask('Welcome to Reply Radar. First, import your replies and posts from the last 6 months, including ones made in the X app? ' +
-      'It scrolls your Replies and Posts tabs for you and takes a few minutes.', [
+  // While the first import runs, setup isn't over: no badges or panel in any tab, though replies are
+  // coming in. This is renewed as it goes, so an import whose tab was closed soon stops counting.
+  let beatAt = 0;
+  function importBeat() {
+    if (!holdUi() || Date.now() - beatAt < IMPORT_BEAT_MS) return;
+    beatAt = Date.now();
+    state.onboarding = { done: false, how: 'importing', at: beatAt };
+    storageSet({ onboarding: state.onboarding });
+    takeIn();
+  }
+
+  let welcomed = false; // once per page; not over an import you started, or while another tab imports
+  function welcome() {
+    if (welcomed || (hashRequest && hashRequest.trusted) || Settings.importing(state.onboarding)) return;
+    welcomed = true;
+    UI.catchup.ask('Welcome to Reply Radar. It reads the posts, profiles and notifications X shows you, and logs your replies and posts and ' +
+      'what it learns from the posts you scroll past. All of that stays in this browser. Start by importing the last 6 months? ' +
+      'That scrolls your Replies and Posts tabs for you and takes a few minutes. Either choice turns Reply Radar on.', [
       { label: 'Import', primary: true, onClick: () => runImport(Settings.IMPORT_DAYS) },
-      { label: 'Not now', onClick: () => { finishOnboarding('skipped'); detectHandle(); } },
+      { label: 'Skip for now', onClick: () => finishOnboarding('skipped') },
     ]);
   }
 
@@ -991,40 +1129,86 @@
     ]);
   }
 
-  // No handle yet (setup skipped, or settings reset): the account logged in on this page is yours,
-  // so replies and followers are logged from now on. A handle you set yourself is never replaced.
-  async function detectHandle() {
-    for (let waited = 0; waited < IMPORT_FIND_MS; waited += IMPORT_POLL_MS) {
-      if (state.settings.myHandle) return;
-      const handle = Dom.accountHandle(document);
-      if (handle) {
-        saveSettings({ myHandle: handle });
-        repaintAll();
-        return;
-      }
-      await new Promise((r) => setTimeout(r, IMPORT_POLL_MS));
-    }
-  }
-
+  let importRun = 0; // counts imports, so a stopped one can tell
   async function runImport(days) {
-    UI.catchup.show(() => UI.catchup.hide());
+    const run = ++importRun;
+    const stopped = () => run !== importRun;
+    UI.catchup.show(() => {
+      importRun++;
+      stopMoving();
+      finishOnboarding('skipped', { keepBox: true });
+      UI.catchup.finish('Import stopped. Use Import from X in the Reply Radar popup to start it again.');
+    });
     UI.catchup.update('Finding your account…');
     let handle = null;
-    for (let waited = 0; !(handle = Dom.accountHandle(document)) && waited < IMPORT_FIND_MS; waited += IMPORT_POLL_MS) {
+    for (let waited = 0; !(handle = accountHandle()) && waited < IMPORT_FIND_MS; waited += IMPORT_POLL_MS) {
       await new Promise((r) => setTimeout(r, IMPORT_POLL_MS));
+      if (stopped()) return;
     }
     if (!handle) {
       UI.catchup.finish('Log in to X in this tab, then use Import from X again.');
       return;
     }
-    if (handle.toLowerCase() !== state.settings.myHandle.toLowerCase()) {
-      state.settings = Settings.normalize({ ...state.settings, myHandle: handle });
-      await storageSet({ settings: state.settings }); // the next page reads it at load
-    }
+    if (handle.toLowerCase() !== state.settings.myHandle.toLowerCase()) await setAccount(handle); // the next page reads it at load
+    importBeat();
     const path = `/${handle}/with_replies`;
     UI.catchup.update(`Found @${handle}. Opening your Replies tab…`);
-    if (location.pathname.toLowerCase() === path.toLowerCase()) startCatchup({ days });
-    else location.replace(`${path}#rr-catchup=${days}&k=${await Settings.authorizeLink()}`);
+    if (stopped()) return;
+    if (location.pathname.toLowerCase() === path.toLowerCase()) {
+      startCatchup({ days });
+      return;
+    }
+    const k = await Settings.authorizeLink();
+    if (!stopped()) location.replace(`${path}#rr-catchup=${days}&k=${k}`);
+  }
+
+  // -------------------------------------------------------- which account --
+  // Reply Radar logs one account at a time. Each entry names the account that made it (`by`), so
+  // the numbers of two accounts never mix and switching back finds everything again.
+
+  function setAccount(handle) {
+    const others = state.settings.otherAccounts.filter((h) => h.toLowerCase() !== handle.toLowerCase());
+    const saved = saveSettings({ myHandle: handle, otherAccounts: others });
+    accountChanged();
+    return saved;
+  }
+
+  function accountChanged() {
+    state.own.clear();
+    state.notedL = null;
+    noteViewer();
+    refreshReplied();
+    scheduleRefit(500);
+    repaintAll();
+  }
+
+  // No handle yet (setup skipped, settings reset, or the field emptied): the account logged in on this
+  // page is yours, so replies and followers are logged from now on. A handle you set is never replaced.
+  function adoptHandle() {
+    if (state.settings.myHandle || catchup.active) return;
+    const handle = accountHandle();
+    if (handle) setAccount(handle);
+  }
+
+  // Logged in with another account than the one being logged: nothing would be recorded, so ask once.
+  let accountAsked = false;
+  function checkAccount() {
+    const { myHandle, otherAccounts } = state.settings;
+    if (accountAsked || !myHandle || catchup.active || catchup.hop || UI.catchup.el) return;
+    const here = accountHandle();
+    const hereL = (here || '').toLowerCase();
+    if (!here || hereL === myHandle.toLowerCase() || otherAccounts.some((h) => h.toLowerCase() === hereL)) return;
+    const v = pageViewer();
+    if (v && v.handle.toLowerCase() === hereL && v.id === me().id) { // the same account under a new handle
+      setAccount(here);
+      return;
+    }
+    accountAsked = true;
+    UI.catchup.ask(`You're logged in to X as @${here}, but Reply Radar logs the replies and posts of @${myHandle}. ` +
+      `Log @${here} instead? What it has on @${myHandle} is kept.`, [
+      { label: `Switch to @${here}`, primary: true, onClick: () => { UI.catchup.hide(); setAccount(here); } },
+      { label: `Keep @${myHandle}`, onClick: () => { UI.catchup.hide(); saveSettings({ otherAccounts: [...state.settings.otherAccounts, here] }); schedulePanel(); } },
+    ]);
   }
 
   // ------------------------------------------------------- DOM observation --
@@ -1066,13 +1250,16 @@
           for (const n of r.addedNodes) {
             if (!isOwnNode(n)) { scheduleRender(); return; }
           }
+          if (overlay && r.removedNodes.length) { scheduleRender(); return; } // the photo viewer or dialog may have closed
         }
       });
       timers.observer.observe(document.body, { childList: true, subtree: true });
+      state.onPage = true;
       UI.setHandlers(handlers);
       UI.installTooltipHandlers();
       UI.installCopyHandlers();
-      UI.panel.mount(handlers);
+      UI.watchTheme();
+      UI.catchup.hide(); // one left by an instance from before an update (Firefox re-injects into open tabs)
       updatePanel();
       scheduleRender();
       timers.intervals.push(
@@ -1080,11 +1267,16 @@
         setInterval(updatePanel, PANEL_INTERVAL_MS),
         setInterval(refit, REFIT_INTERVAL_MS),
       );
-      if (hashRequest && !hashRequest.trusted) confirmLink(hashRequest);
+      // A background tab skips the panel, so bring it up to date (or say the extension was updated) on return.
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || !checkAlive()) return;
+        scheduleRender();
+        updatePanel();
+      });
+      if (holdUi() && !(hashRequest && hashRequest.trusted)) welcome();
+      else if (hashRequest && !hashRequest.trusted) confirmLink(hashRequest);
       else if (hashRequest && hashRequest.kind === 'import') runImport(hashRequest.days);
       else if (hashRequest) startCatchup(hashRequest);
-      else if (holdUi()) welcomePrompt();
-      else if (!state.settings.myHandle) detectHandle();
     };
     if (document.body) go();
     else document.addEventListener('DOMContentLoaded', go, { once: true });
@@ -1096,23 +1288,42 @@
 
   ext.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
+    const held = holdUi();
     store.applyChanges(changes);
+    if (changes.profile) {
+      const { id } = me();
+      state.profile = changes.profile.newValue || {};
+      if (me().id !== id) {
+        refreshReplied();
+        scheduleRefit();
+      }
+    }
     if (changes.settings) {
       const before = modelSignature(state.settings);
+      const handleL = state.settings.myHandle.toLowerCase();
       state.settings = Settings.normalize(changes.settings.newValue);
-      if (!state.settings.showBadges) UI.removeAll();
-      if (!state.settings.showCopyButton) UI.removeCopyButtons();
-      if (modelSignature(state.settings) !== before) scheduleRefit(500);
+      const S = state.settings;
+      if (!S.showBadges) UI.removeAll();
+      if (!S.showCopyButton) UI.removeCopyButtons();
+      if (!S.showBadges && !S.showCopyButton && !S.showPanel) UI.dropTheme();
+      if (S.myHandle.toLowerCase() !== handleL) accountChanged();
+      else if (modelSignature(S) !== before) scheduleRefit(500);
     }
-    if (changes.profile) state.profile = changes.profile.newValue || {};
     if (changes.onboarding) {
-      // Imported or skipped in another tab or on the insights page.
-      const was = holdUi();
       state.onboarding = changes.onboarding.newValue || null;
-      if (was && !holdUi()) {
-        if (!catchup.active) UI.catchup.hide();
+      if (agreed()) {
+        if (!holdUi()) adoptHandle();
+        takeIn();
+      }
+      if (held && !holdUi()) { // imported or skipped in another tab or on the insights page
+        if (!catchup.active && !catchup.hop) UI.catchup.hide();
         repaintAll();
       }
+    }
+    if (!held && holdUi()) { // everything was deleted: back to the start
+      UI.removeAll();
+      welcomed = false;
+      repaintAll();
     }
     if (changes.replyLog) {
       refreshReplied();
@@ -1150,14 +1361,15 @@
         }
       });
     }
+    tagEntries();
     refreshReplied();
     try {
-      state.models = Learn.fitAll(D, state.settings);
+      state.models = Learn.fitAll(mine(), state.settings);
     } catch (err) {
       console.debug('[Reply Radar] initial fit failed', err);
     }
     state.ready = true;
-    for (const d of state.pending.splice(0)) ingest(d);
+    takeIn();
     startDom();
   })();
 })();

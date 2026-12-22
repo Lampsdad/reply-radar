@@ -54,6 +54,12 @@
     return Math.round(h / 24) + 'd';
   }
 
+  /** "1 view", "2 views", "1.2k views": the word follows the number as it is shown. */
+  const countOf = (n, one, many = one + 's') => {
+    const shown = fmtNum(n);
+    return `${shown} ${shown === '1' ? one : many}`;
+  };
+
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -64,16 +70,20 @@
 
   /** A bare X handle from "@name", "@ name" or a pasted x.com / twitter.com profile URL. */
   function normHandle(s) {
-    return String(s == null ? '' : s).trim()
+    if (typeof s !== 'string' && typeof s !== 'number') return ''; // a hand-edited backup can hold anything
+    return String(s).trim()
       .replace(/^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/([^/?#]*).*$/i, '$1')
       .replace(/^@\s*/, '').trim();
   }
 
-  /** Split a comma/newline separated string into a clean, de-duplicated list. Handles also split on spaces. */
+  /**
+   * Split a comma/newline separated string into a clean, de-duplicated list. Handles also split on spaces.
+   * The commas of Chinese, Japanese and Arabic keyboards (，、،) and semicolons count as commas.
+   */
   function parseList(str, { handles = false } = {}) {
     const out = [];
     const seen = new Set();
-    for (let item of String(str || '').split(handles ? /[\s,]+/ : /[\n,]+/)) {
+    for (let item of String(str || '').split(handles ? /[\s,;，、；،]+/ : /[\n,;，、；،]+/)) {
       item = handles ? normHandle(item) : item.trim();
       if (!item) continue;
       const key = item.toLowerCase();
@@ -87,44 +97,70 @@
   /** Escape regex metacharacters so `s` matches literally inside a RegExp. */
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+  // Chinese, Japanese, Korean (whose particles attach to the noun), Thai, Lao, Khmer and Burmese text
+  // doesn't put spaces around every word, so for these a word boundary means nothing.
+  const UNSPACED = '\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}';
+  const UNSPACED_START = new RegExp(`^[${UNSPACED}]`, 'u');
+  const UNSPACED_END = new RegExp(`[${UNSPACED}]$`, 'u');
+  // Regex source for "a word starts/ends here": the neighbour isn't a letter, digit or _ of a spaced script.
+  const WORD_START = `(?<!(?![${UNSPACED}])[\\p{L}\\p{N}_])`;
+  const WORD_END = `(?!(?![${UNSPACED}])[\\p{L}\\p{N}_])`;
+
   /**
-   * Build a case-insensitive keyword matcher. Plain words match on word
-   * boundaries (with an optional plural "s"/"es"); "crypto*" matches any word
-   * starting with "crypto"; anything with symbols ("$btc", "#ai") is a substring.
-   * Returns fn(text) -> array of matched terms.
+   * One spelling for text that reads the same: lower case, composed accents, full-width letters as
+   * plain ones, straight apostrophes and hyphens, single spaces.
+   */
+  function foldText(s) {
+    return String(s == null ? '' : s).normalize('NFKC').toLowerCase()
+      .replace(/[\u2018\u2019\u02BC\u2032]/g, "'").replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, ' ');
+  }
+
+  /**
+   * Build a case-insensitive keyword matcher. Plain words match on word boundaries (with an optional
+   * plural "s"/"es"), except in scripts written without spaces, where they match anywhere; "crypto*"
+   * matches any word starting with "crypto"; the words of a phrase may also be joined or hyphenated
+   * ("home baking" finds "home-baking" and "#HomeBaking"); anything with symbols ("$btc", "#ai") is a
+   * substring. Returns fn(text) -> array of matched terms.
    */
   function keywordMatcher(list) {
     const words = [];
     const raws = [];
     for (const k0 of list || []) {
-      const k = String(k0).trim().toLowerCase();
+      const k = foldText(k0).trim();
       if (!k) continue;
-      if (/^[\p{L}\p{N}_ '-]+\*?$/u.test(k)) words.push(k);
+      if (/^[\p{L}\p{N}_ '-]+\*?$/u.test(k) && /[\p{L}\p{N}]/u.test(k)) words.push(k);
       else raws.push(k);
     }
     let re = null;
     if (words.length) {
-      const alts = words.map((w) =>
-        w.endsWith('*') ? escapeRe(w.slice(0, -1)) + '[\\p{L}\\p{N}_]*' : escapeRe(w) + '(?:s|es)?'
-      );
-      re = new RegExp('(?<![\\p{L}\\p{N}_])(' + alts.join('|') + ')(?![\\p{L}\\p{N}_])', 'gu');
+      const alts = words.map((w) => {
+        const open = w.endsWith('*');
+        const stem = open ? w.slice(0, -1) : w;
+        const body = stem.split(/[ -]+/).filter(Boolean).map(escapeRe).join('[ -]*');
+        const tail = UNSPACED_END.test(stem) ? '' : open ? '[\\p{L}\\p{N}_]*' : `(?:s|es)?${WORD_END}`;
+        return (UNSPACED_START.test(w) ? '' : WORD_START) + body + tail;
+      });
+      re = new RegExp('(' + alts.join('|') + ')', 'gu');
     }
     const match = (text) => {
       if (!text) return [];
-      const lower = String(text).toLowerCase();
+      const plain = foldText(text);
       const hits = new Set();
       if (re) {
         re.lastIndex = 0;
         let m;
-        while ((m = re.exec(lower))) hits.add(m[1]);
+        while ((m = re.exec(plain))) hits.add(m[1]);
       }
-      for (const r of raws) if (lower.includes(r)) hits.add(r);
+      for (const r of raws) if (plain.includes(r)) hits.add(r);
       return [...hits];
     };
     match.size = words.length + raws.length;
     return match;
   }
 
-  NS.util = { snowflakeTime, clamp, median, mean, fmtNum, fmtAge, escapeHtml, escapeRe, isPlainObject, normHandle, parseList, keywordMatcher };
+  NS.util = {
+    snowflakeTime, clamp, median, mean, fmtNum, countOf, fmtAge, escapeHtml, escapeRe, isPlainObject, normHandle, parseList,
+    foldText, keywordMatcher, WORD_START, WORD_END,
+  };
   if (typeof module === 'object' && module.exports) module.exports = NS.util;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

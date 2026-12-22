@@ -21,6 +21,14 @@
   const SKIP_PROP = /^(?:--|transition|animation|will-change$|cursor$|pointer-events$|(?:-webkit-|-moz-)?user-select$|-webkit-tap-highlight-color$|touch-action$|scroll|overscroll|caret|content-visibility$|contain-intrinsic|view-transition|view-timeline|timeline-scope$|anchor|position-anchor$|position-try|interactivity$|d$)/;
   // Written out even when they match the browser's default, so the copy keeps the page's layout.
   const ALWAYS = new Set(['display', 'position', 'box-sizing', 'width', 'height']);
+  // A line's width goes with its style. X gives every element "border: 0 solid": the 0 matches a plain
+  // element's (whose style is none), but left out next to "solid" it would come back as the 3px default.
+  const LINE_WIDTH = /^(.+)-width$/;
+  const drawsLine = (p, vals) => {
+    const m = LINE_WIDTH.exec(p);
+    const style = m && vals[`${m[1]}-style`];
+    return !!style && style !== 'none';
+  };
   // Inherited properties are written only where they differ from the parent's; the rest only where
   // they differ from a plain element's default. (A missing name here costs size, not correctness,
   // unless the value equals the default while the parent's doesn't.)
@@ -53,6 +61,7 @@
   // The copy is laid out at the post's size and starts where it sits; fades (a dimmed post) don't carry over.
   const ROOT_CSS = 'margin:0;opacity:1;transform:none;position:relative;inset:auto;';
   const SVG_ATTR_SKIP = /^(?:class|style|tabindex|role|focusable|aria-.*|data-.*|on.*)$/i;
+  const CLAMP = '-webkit-line-clamp';
   const URL_RE = /url\((["']?)(.*?)\1\)/g;
   const REF_RE = /url\(\s*["']?#([^"')]+)/g;
   // Characters an SVG document can't hold (control characters, lone surrogates).
@@ -80,6 +89,7 @@
       const p = cs.item(i);
       if (!SKIP_PROP.test(p)) out.push(p);
     }
+    if (!out.includes(CLAMP)) out.push(CLAMP); // Firefox has it but leaves it out of the list
     return out;
   }
 
@@ -95,11 +105,15 @@
     for (const p of props) {
       let v = vals[p];
       if (!v) continue;
-      if (!ALWAYS.has(p) && (INHERITED.has(p) ? parent && parent[p] === v : defaults[p] === v)) continue;
+      if (!ALWAYS.has(p) && !drawsLine(p, vals) && (INHERITED.has(p) ? parent && parent[p] === v : defaults[p] === v)) continue;
       // A picture can't scroll, and a scrollbar drawn into it would only be in the way.
       if ((p === 'overflow-x' || p === 'overflow-y') && (v === 'auto' || v === 'scroll')) v = 'hidden';
       css += `${p}:${v};`;
     }
+    // Text cut to a number of lines ("…") only clamps in a -webkit-box, which browsers report as another display;
+    // in Firefox also only while its height is left open.
+    const clamp = vals[CLAMP];
+    if (clamp && clamp !== 'none') css += 'display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;height:auto;';
     return css;
   }
 
@@ -343,6 +357,7 @@
       ids: new Set(),
       families: new Set(),
       weights: new Set(),
+      missing: 0,
       pseudoCss: '',
       pseudoN: 0,
       defaults: null,
@@ -376,10 +391,9 @@
     r.readAsDataURL(blob);
   });
 
-  async function fetchBlob(url) {
+  async function askFor(url) {
     try {
-      const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(FETCH_TIMEOUT_MS) : undefined;
-      const res = await fetch(url, { credentials: 'omit', signal });
+      const res = await fetch(url, { credentials: 'omit' });
       if (res.ok) return await res.blob();
     } catch (_) { /* try as the page below */ }
     // Firefox: content.fetch asks as the page does (X's servers answer requests from x.com).
@@ -389,6 +403,14 @@
       if (res.ok) return res.blob();
     }
     throw new Error(`Could not load ${url}`);
+  }
+
+  /** One file, both ways of asking included, or an error after FETCH_TIMEOUT_MS: a stuck picture can't hold up the copy. */
+  function fetchBlob(url) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`Timed out loading ${url}`)), FETCH_TIMEOUT_MS);
+      askFor(url).then(resolve, reject).finally(() => clearTimeout(timer));
+    });
   }
 
   function evict(url) {
@@ -491,7 +513,7 @@
     };
     for (const sheet of document.styleSheets) readSheet(sheet);
     const promise = (async () => {
-      for (const href of unreadable) {
+      await Promise.all(unreadable.map(async (href) => {
         try {
           const text = await (await fetchBlob(href)).text();
           for (const m of text.matchAll(/@font-face\s*\{([^}]*)\}/gi)) {
@@ -500,7 +522,7 @@
             if (f) faces.push(f);
           }
         } catch (_) { /* go without that sheet's fonts */ }
-      }
+      }));
       return faces;
     })();
     facesCache = { key, promise };
@@ -540,7 +562,10 @@
     (f.style ? `font-style:${f.style};` : '') + (f.stretch ? `font-stretch:${f.stretch};` : '') +
     (f.range ? `unicode-range:${f.range};` : '') + '}';
 
-  /** Pictures, backgrounds and fonts as data URLs: an SVG drawn as an image can't load anything itself. */
+  /**
+   * Pictures, backgrounds and fonts as data URLs: an SVG drawn as an image can't load anything itself.
+   * Sets job.missing: how many pictures couldn't be loaded, and so are blank.
+   */
   async function inline(job) {
     let faces = [];
     try { faces = pickFaces(await pageFaces(), job); } catch (_) { /* the system's fonts stand in */ }
@@ -549,6 +574,7 @@
     await Promise.all([...urls].map(async (u) => {
       try { data.set(u, await dataUrlOf(u)); } catch (_) { /* left blank */ }
     }));
+    job.missing = new Set([...job.urls, ...job.images.map((i) => i.src)].filter((u) => !data.has(u))).size;
     for (const im of job.images) {
       if (data.has(im.src)) im.el.setAttribute(im.attr || 'src', data.get(im.src));
     }
@@ -602,10 +628,18 @@
     return toBlob(canvas);
   }
 
-  /** A PNG of the post. The page is read before the first await, so the picture is the post as it was clicked. */
-  async function render(article) {
+  /** X shows a long post cut off in a feed, with a "Show more" link; the picture is cut off there too. */
+  const isCutOff = (article) => !!article.querySelector('[data-testid="tweet-text-show-more-link"]');
+
+  /**
+   * A PNG of the post. The page is read before the first await, so the picture is the post as it was clicked.
+   * `report` receives what the picture lacks: missing (pictures that didn't load) and cutOff (a "Show more" post).
+   */
+  async function render(article, report = {}) {
+    report.cutOff = isCutOff(article);
     const job = capture(article);
     const fontCss = await inline(job);
+    report.missing = job.missing;
     return draw(job, fontCss);
   }
 
@@ -620,35 +654,53 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
+  let latest = 0; // the newest copy asked for: only that one may reach the clipboard
+
   /**
-   * Copy the post to the clipboard as a PNG: 'copied', or 'downloaded' when the browser refuses
-   * the clipboard. Call it straight from the click: the clipboard needs that click's permission.
+   * Copy the post to the clipboard as a PNG. Resolves to { how, missing, cutOff } (see render), where how is
+   *   'copied', 'downloaded' (the browser refused the clipboard), or
+   *   'replaced': another post was copied before this picture was ready. The newer one belongs on the
+   *   clipboard, and the browser refusing this one because of it is no reason to download a file.
+   * Call it straight from the click: the clipboard needs that click's permission.
    */
   async function copy(article, { fileName = 'x-post.png' } = {}) {
-    const blob = render(article);
+    const mine = ++latest;
+    const replaced = () => mine !== latest;
+    const report = { missing: 0, cutOff: false };
+    const done = (how) => ({ how, ...report });
+    const png = render(article, report);
+    // What the clipboard waits for: fails if a newer copy came along, so an old picture can't overwrite it.
+    const blob = png.then((b) => {
+      if (replaced()) throw new Error('Another post was copied since.');
+      return b;
+    });
     blob.catch(() => {}); // handled below; this only keeps it from being reported as unhandled meanwhile
     const clip = root.navigator && root.navigator.clipboard;
     if (clip && typeof root.ClipboardItem === 'function') {
       try {
         // Handing over the unfinished picture keeps the click's permission while it is made.
         await clip.write([new root.ClipboardItem({ 'image/png': blob })]);
-        return 'copied';
+        return done('copied');
       } catch (_) {
         // A browser that won't take a promise there gets the finished picture instead.
-        const png = await blob; // a picture that couldn't be made throws here
+        const made = await png; // a picture that couldn't be made throws here
+        if (replaced()) return done('replaced');
         try {
-          await clip.write([new root.ClipboardItem({ 'image/png': png })]);
-          return 'copied';
+          await clip.write([new root.ClipboardItem({ 'image/png': made })]);
+          return done('copied');
         } catch (_) {
-          download(png, fileName);
-          return 'downloaded';
+          if (replaced()) return done('replaced');
+          download(made, fileName);
+          return done('downloaded');
         }
       }
     }
-    download(await blob, fileName);
-    return 'downloaded';
+    const made = await png;
+    if (replaced()) return done('replaced');
+    download(made, fileName);
+    return done('downloaded');
   }
 
-  NS.snapshot = { copy, render, parseRanges, pickFaces, alphaOf, styleText, INHERITED };
+  NS.snapshot = { copy, render, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
   if (typeof module === 'object' && module.exports) module.exports = NS.snapshot;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

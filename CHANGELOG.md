@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 1.7.0
+
+A full review of every feature with simulated users, ahead of the browser stores.
+
+- **Copy as image:** posts no longer come out with heavy white lines around every part, and a quoted post that X cuts off keeps its "…". The message says when a picture is missing, when X shows only part of the post, or when the image was downloaded instead, and a slow picture no longer holds the copy up for more than 10 seconds.
+- **Coaching you can trust more:** groups need 5 replies, one runaway reply no longer decides a group, and each table shows median views next to its ratio. How fast you replied is compared by median views, because the model already expects more from an early reply (it used to praise late ones).
+- **Better predictions for accounts of every size:** views per follower are learned only from posts Reply Radar saw early and again later, and stay near the defaults. Learning from posts that were already spreading made small accounts look far bigger than they are.
+- **More than one X account:** when X is open with another account than the one being logged, a box asks whether to switch. Each account's replies, posts and follower history are kept apart, and a changed handle is followed by itself. Until now everything from the second account was silently skipped.
+- **Your follower count and Premium status** are known as soon as X opens, without a visit to your profile.
+- **Setup says what is read and kept,** and nothing is read or logged until you import or skip. You can also restore a backup right there. **Settings → Delete everything** starts over as if just installed.
+- **Import from X** names the date it got back to, counts thread parts correctly, can be stopped at any moment, and notices when its tab was closed or moved to another page.
+- **Opened posts and photos:** the badge on an opened post sits beside its More button instead of on top of the text, an opened post is never dimmed, and the panel steps aside for photos and dialogs. The panel lists only posts X actually showed you.
+- **Favorite, Ignore, More like this and Not for me** can all be taken back with a second click, and removing a post from the panel offers Undo.
+- **Keywords in every language:** Chinese, Japanese, Korean, Thai and other scripts, accents, phrases and full-width commas now match. The AI and research topic knows common terms in six more languages and is no longer fooled by "Claude Monet" or the Transformers films.
+- **Settings:** languages can be typed as names ("English", "日本語"), a wrong entry keeps its text and says what is wrong, and two open pages no longer overwrite each other's changes.
+- **Backups** no longer carry internal keys, a damaged file is refused with a reason, and the page says what will be replaced before it does.
+- Text in your logs shows readable links instead of t.co addresses, counts read "1 reply" rather than "1 replies", and the panel and tooltip work with the keyboard.
+- **Private messages** never reach the extension: those requests are now left out where X's responses are read.
+- **Packages:** the Chrome and Firefox ZIPs each hold only the manifest entries their browser reads (Chrome 111 or newer), and there is a separate build for Mozilla's store.
+
 ## 1.6.1
 
 - **Firefox: install it for good.** Each release now includes `reply-radar-firefox-<version>.xpi`, signed by Mozilla. It stays installed across restarts and updates itself from the latest GitHub release, so Firefox users no longer have to load Reply Radar as a temporary add-on. The release workflow signs it (unlisted on addons.mozilla.org) and attaches the `updates.json` Firefox reads to find new versions.

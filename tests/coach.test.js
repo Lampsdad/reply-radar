@@ -78,26 +78,52 @@ test('styleReport recovers planted style effects relative to each other', () => 
   assert.equal(total, 400);
 });
 
-test('styleReport: ratio relative to the mean, null under 3, skips missing fields and residuals', () => {
-  const mk = (len, r, extra = {}) => ({ createdAt: NOW, style: { len, question: 0, link: 0, emoji: 0, media: 0 }, r, ...extra });
+test('styleReport: ratios are relative to the mean and pulled to 1; no ratio under 5 replies', () => {
+  const mk = (len, r, views, extra = {}) => ({
+    createdAt: NOW, style: { len, question: 0, link: 0, emoji: 0, media: 0 }, metrics: { views }, r, ...extra,
+  });
   const entries = [
-    mk(10, Math.log(2)), mk(20, Math.log(2)), mk(30, Math.log(2)),
-    mk(100, 0), mk(110, 0), mk(120, 0),
-    mk(250, 0), // lone 220+ reply -> ratio null
-    mk(15, null), // no residual: ignored everywhere
+    ...[10, 20, 30, 40, 50].map((len, i) => mk(len, Math.log(2), 100 + i)),
+    ...[100, 110, 120, 130, 135].map((len) => mk(len, 0, 50)),
+    mk(250, 0, 80), // one reply over 220 characters: no ratio
+    mk(15, null, 900), // no residual: ignored everywhere
     { createdAt: NOW, r: 0, parentAgeMin: 5 }, // no style: only counts for speed
   ];
   const rep = C.styleReport(entries, (e) => e.r);
   const len = dim(rep, 'length').groups;
-  const m = (3 * Math.log(2)) / 8; // mean over the 8 entries that have a residual
-  near(byLabel(len, '< 60 chars').ratio, Math.exp(Math.log(2) - m), 1e-12);
-  near(byLabel(len, '60–140').ratio, Math.exp(-m), 1e-12);
-  assert.equal(byLabel(len, '< 60 chars').n, 3);
-  assert.deepEqual(byLabel(len, '220+'), { label: '220+', n: 1, ratio: null });
+  const m = (5 * Math.log(2)) / 12; // mean over the 12 entries that have a residual
+  // Five replies keep half of the measured effect.
+  near(byLabel(len, '< 60 chars').ratio, Math.exp((Math.log(2) - m) / 2), 1e-12);
+  near(byLabel(len, '60–140').ratio, Math.exp(-m / 2), 1e-12);
+  assert.equal(byLabel(len, '< 60 chars').n, 5);
+  assert.equal(byLabel(len, '< 60 chars').medianViews, 102);
+  assert.deepEqual(byLabel(len, '220+'), { label: '220+', n: 1, medianViews: 80, ratio: null });
   assert.equal(byLabel(len, '140–220'), undefined, 'empty groups omitted');
   const speed = dim(rep, 'speed').groups;
-  assert.deepEqual(speed, [{ label: '< 10 min', n: 1, ratio: null }]);
+  assert.deepEqual(speed, [{ label: '< 10 min', n: 1, medianViews: null, ratio: null }]);
   assert.deepEqual(C.styleReport([], (e) => e.r).map((d) => d.groups.length), [0, 0, 0, 0, 0, 0]);
+});
+
+test('styleReport: one viral reply does not make its group look good', () => {
+  const mk = (question, r) => ({ createdAt: NOW, style: { len: 80, question, link: 0, emoji: 0, media: 0 }, r });
+  const plain = Array.from({ length: 40 }, () => mk(0, 0));
+  const asks = [...Array.from({ length: 9 }, () => mk(1, 0)), mk(1, Math.log(3000))];
+  const yes = byLabel(dim(C.styleReport([...plain, ...asks], (e) => e.r), 'question').groups, 'Yes');
+  assert.ok(yes.ratio > 1 && yes.ratio < 1.2, `×${yes.ratio}`);
+});
+
+test('styleReport compares median views for reply speed, not the model\'s error', () => {
+  const entries = [];
+  for (let i = 0; i < 20; i++) {
+    // Early replies do 4× better, but the model expected even more from them.
+    entries.push({ createdAt: NOW, parentAgeMin: 5, metrics: { views: 400 }, r: -1 });
+    entries.push({ createdAt: NOW, parentAgeMin: 300, metrics: { views: 100 }, r: 1 });
+  }
+  const speed = dim(C.styleReport(entries, (e) => e.r), 'speed');
+  assert.equal(speed.raw, true);
+  assert.ok(byLabel(speed.groups, '< 10 min').ratio > 1.2);
+  assert.ok(byLabel(speed.groups, '2 h+').ratio < 0.8);
+  assert.equal(byLabel(speed.groups, '< 10 min').medianViews, 400);
 });
 
 test('timingReport buckets by local time and recovers planted windows', () => {
@@ -124,25 +150,26 @@ test('timingReport buckets by local time and recovers planted windows', () => {
 test('timingReport converts UTC to local hour and weekday', () => {
   // Tuesday 02:00 UTC is Monday 9pm in UTC-5 and Tuesday 7:30am in UTC+5:30.
   const t = Date.UTC(2026, 9, 20, 2, 0);
-  const entries = [0, 1, 2].map((i) => ({ createdAt: t + i * MIN, r: 1 }));
-  entries.push(...[0, 1, 2].map((i) => ({ createdAt: t + 12 * H + i * MIN, r: 0 })));
+  const five = [0, 1, 2, 3, 4];
+  const entries = five.map((i) => ({ createdAt: t + i * MIN, r: 1 }));
+  entries.push(...five.map((i) => ({ createdAt: t + 12 * H + i * MIN, r: 0 })));
   const west = C.timingReport(entries, (e) => e.r, 300);
-  assert.equal(byLabel(west.byHour, '9pm–12am').n, 3);
-  assert.equal(byLabel(west.byDay, 'Mon').n, 3);
-  assert.equal(byLabel(west.byDay, 'Tue').n, 3);
-  near(byLabel(west.byHour, '9pm–12am').ratio, Math.exp(0.5), 1e-12);
-  near(byLabel(west.byHour, '9am–12pm').ratio, Math.exp(-0.5), 1e-12);
-  assert.deepEqual(byLabel(west.byHour, '3–6am'), { label: '3–6am', n: 0, ratio: null });
+  assert.equal(byLabel(west.byHour, '9pm–12am').n, 5);
+  assert.equal(byLabel(west.byDay, 'Mon').n, 5);
+  assert.equal(byLabel(west.byDay, 'Tue').n, 5);
+  near(byLabel(west.byHour, '9pm–12am').ratio, Math.exp(0.25), 1e-12);
+  near(byLabel(west.byHour, '9am–12pm').ratio, Math.exp(-0.25), 1e-12);
+  assert.deepEqual(byLabel(west.byHour, '3–6am'), { label: '3–6am', n: 0, medianViews: null, ratio: null });
 
   const india = C.timingReport(entries, (e) => e.r, -330);
-  assert.equal(byLabel(india.byHour, '6–9am').n, 3);
-  assert.equal(byLabel(india.byDay, 'Tue').n, 6);
+  assert.equal(byLabel(india.byHour, '6–9am').n, 5);
+  assert.equal(byLabel(india.byDay, 'Tue').n, 10);
   const utc = C.timingReport(entries, (e) => e.r, 0);
-  assert.equal(byLabel(utc.byHour, '12–3am').n, 3);
-  assert.equal(byLabel(utc.byHour, '12–3pm').n, 3);
+  assert.equal(byLabel(utc.byHour, '12–3am').n, 5);
+  assert.equal(byLabel(utc.byHour, '12–3pm').n, 5);
   // Default: the machine's own time zone.
   const local = C.timingReport(entries, (e) => e.r);
-  assert.equal(local.byHour.reduce((s, g) => s + g.n, 0), 6);
+  assert.equal(local.byHour.reduce((s, g) => s + g.n, 0), 10);
 });
 
 test('windowLabel formats 3-hour windows', () => {

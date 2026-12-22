@@ -6,21 +6,23 @@
   const $ = (sel) => document.querySelector(sel);
   const esc = U.escapeHtml;
 
-  const data = await ext.storage.local.get(['settings', 'profile', 'replyLog', 'postLog', 'onboarding']);
-  const S = Settings.normalize(data.settings);
-  const me = Settings.effectiveMe(S, data.profile);
+  const stored = await ext.storage.local.get(['settings', 'profile', 'replyLog', 'postLog', 'onboarding']);
+  const S = Settings.normalize(stored.settings);
+  const me = Settings.effectiveMe(S, stored.profile);
+  const data = Learn.forAccount(stored, me.id); // without what your other accounts posted
 
   // The scope line: who this is for. A note appears only when the follower count needs attention.
   const followersNote = {
     manual: ' <span class="faint">(set by you)</span>',
     detected: '',
-    default: ' <span class="bad">(not detected yet: open your profile on X)</span>',
+    default: ' <span class="bad">(assumed: open X once to detect it)</span>',
   }[me.followersSource] || '';
   // Before setup (or with no handle yet) the follower count is only a placeholder, so it stays out.
   const onboarding = Settings.onboardingPending(data.onboarding, data);
+  const importing = onboarding && Settings.importing(data.onboarding);
   $('#who').innerHTML = !S.myHandle ? (onboarding ? '' : 'No account set yet')
     : onboarding ? `@${esc(S.myHandle)}`
-      : `@${esc(S.myHandle)} · ${U.fmtNum(me.followers)} followers${followersNote}` + (me.premium ? ' · Premium' : '');
+      : `@${esc(S.myHandle)} · ${U.countOf(me.followers, 'follower', 'followers')}${followersNote}` + (me.premium ? ' · Premium' : '');
 
   for (const cb of document.querySelectorAll('input[data-key]')) {
     cb.checked = !!S[cb.dataset.key];
@@ -47,7 +49,7 @@
       ${kpi('Median views', ins.settled ? U.fmtNum(ins.medianViews) : dash, ' lead', 'Median views per settled reply. A reply settles once it is 12h old.')}
       ${kpi('Settled', `${ins.settled}<small>of ${ins.total}</small>`, '', `${ins.pending} logged ${ins.pending === 1 ? 'reply is' : 'replies are'} still under 12h old.`)}
       ${kpi('Score vs views', corr, '', 'Rank correlation between the score at reply time and the views you got. Above 0.3 means the score is working for you.' +
-        (ins.correlation == null ? ` Needs 5 settled replies with a reply-time score; ${ins.scored} so far. Refresh stats rebuilds them for replies made in the X app.`
+        (ins.correlation == null ? ` Needs 5 settled replies with a reply-time score; ${ins.scored} so far. ${S.myHandle ? 'Refresh stats' : 'Import from X'} rebuilds them for replies made in the X app.`
           : ins.accuracyRebuilt ? ' Estimated from rebuilt scores, which partly know how each post did; live ones will read lower.' : ''))}
     </div>`
     : `<p class="empty">Reply to posts as usual. Reply Radar logs each reply and learns what works for you.
@@ -58,12 +60,16 @@
     for (const el of document.querySelectorAll('body > section, body > footer')) el.hidden = true;
     const welcome = document.createElement('section');
     welcome.className = 'block welcome';
-    welcome.innerHTML = `<h2 class="block-title">Welcome to Reply Radar</h2>
-      <p class="muted">Start by importing your replies and posts from the last 6 months, including ones you made in the X app. Reply Radar opens X and scrolls your Replies and Posts tabs for you; it takes a few minutes.</p>
+    const n = [U.countOf(ins.total, 'reply', 'replies'), U.countOf(Object.keys(data.postLog || {}).length, 'post', 'posts')];
+    welcome.innerHTML = importing ? `<h2 class="block-title">Importing your history</h2>
+      <p class="muted">${n.join(' and ')} so far. Keep the X tab that is scrolling in front until its box says Done.</p>`
+      : `<h2 class="block-title">Welcome to Reply Radar</h2>
+      <p class="muted">Reply Radar reads the posts, profiles and notifications X shows you, and logs your replies and posts and what it learns from the posts you scroll past. All of that stays in this browser.</p>
+      <p class="muted">Start by importing the last 6 months: it opens X and scrolls your Replies and Posts tabs for you, which takes a few minutes. Either choice turns Reply Radar on.</p>
       <div class="welcome-actions"><a class="btn small primary" href="${esc(Settings.importUrl())}" data-keyed="import" target="_blank" rel="noopener">Import from X</a>
         <button type="button" class="btn small" id="welcome-skip">Skip for now</button></div>`;
     document.querySelector('header').after(welcome);
-    $('#welcome-skip').addEventListener('click', async () => {
+    $('#welcome-skip')?.addEventListener('click', async () => {
       await ext.storage.local.set({ onboarding: { done: true, how: 'skipped', at: Date.now() } });
       location.reload();
     });
@@ -76,6 +82,10 @@
   const refresh = $('#refresh');
   refresh.dataset.keyed = S.myHandle ? 'catchup' : 'import';
   refresh.href = S.myHandle ? Settings.catchupUrl(S.myHandle, REFRESH_DAYS) : Settings.importUrl();
+  if (!S.myHandle) {
+    refresh.textContent = 'Import from X';
+    refresh.title = 'Opens X, finds the account you are logged in to and reads its replies and posts from the last 6 months';
+  }
 
   // These links scroll X for you, so they carry a one-time key saved first (Settings.authorizeLink);
   // X asks before following one without it.

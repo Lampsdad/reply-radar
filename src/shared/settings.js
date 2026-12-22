@@ -20,6 +20,7 @@
     mutedKeywords: ['giveaway', 'airdrop', 'f4f', 'follow for follow', 'follow back', 'like and retweet'],
     favoriteAuthors: [],
     ignoredAuthors: [],
+    otherAccounts: [], // your other X accounts that you chose not to log (main.js, checkAccount)
     languages: [], // language codes you reply in; empty allows all (background.js starts a new install at the browser's)
 
     // Display
@@ -55,22 +56,68 @@
     competitionExp: [0.1, 3],
     premiumCompetitionFactor: [0.05, 1],
   };
-  const LIST_KEYS = ['nicheKeywords', 'mutedKeywords', 'favoriteAuthors', 'ignoredAuthors', 'languages'];
+  const LIST_KEYS = ['nicheKeywords', 'mutedKeywords', 'favoriteAuthors', 'ignoredAuthors', 'otherAccounts', 'languages'];
   const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
   // x.com/<this> pages that are not profiles, in case one is pasted as a handle.
   const RESERVED_PATHS = new Set(['home', 'explore', 'search', 'notifications', 'messages', 'settings', 'i', 'compose', 'login', 'logout', 'signup', 'tos', 'privacy']);
 
-  /** Language codes as X tags posts: "en-US" counts as "en"; separators may be commas or spaces. */
-  function normLanguages(list) {
+  // The languages X tags posts with. People also write a language's name, in English or in the language itself.
+  const LANG_CODES = ('am ar bg bn bo ca cs cy da de dv el en es et eu fa fi fr gu he hi ht hu hy id is it ja ka km kn ko ' +
+    'lo lt lv ml mr my ne nl no or pa pl ps pt ro ru sd si sk sl sr sv ta te th tl tr ug uk ur vi zh').split(' ');
+  let langNames = null; // lower-case name -> code, built the first time a name is typed
+  function langCode(item) {
+    const s = item.trim().toLowerCase();
+    if (/^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/.test(s)) return s.split(/[-_]/)[0];
+    if (!langNames) {
+      langNames = new Map([['mandarin', 'zh'], ['cantonese', 'zh'], ['farsi', 'fa'], ['filipino', 'tl'], ['tagalog', 'tl']]);
+      for (const code of LANG_CODES) {
+        langNames.set(code, code);
+        for (const locale of ['en', code]) {
+          try {
+            const name = new Intl.DisplayNames([locale], { type: 'language' }).of(code);
+            if (name) langNames.set(name.toLowerCase(), code);
+          } catch (_) { /* a browser without that name */ }
+        }
+      }
+    }
+    return langNames.get(s) || null;
+  }
+
+  /**
+   * Language codes as X tags posts: "en-US" counts as "en", and "German" or "Deutsch" as "de".
+   * Separators may be commas or spaces. Whatever isn't a language is left out and added to `bad`.
+   */
+  function normLanguages(list, bad = []) {
     const out = [];
-    for (const item of list.join(' ').split(/[\s,;]+/)) {
-      const code = item.trim().toLowerCase().split(/[-_]/)[0];
-      if (/^[a-z]{2,3}$/.test(code) && !out.includes(code)) out.push(code);
+    const add = (code) => { if (!out.includes(code)) out.push(code); };
+    for (const item of list.join('\n').split(/[\n,;，、；،]+/)) {
+      if (!item.trim()) continue;
+      const whole = langCode(item); // before splitting on spaces, for names such as "Haitian Creole"
+      if (whole) {
+        add(whole);
+        continue;
+      }
+      for (const word of item.split(/\s+/).filter(Boolean)) {
+        const code = langCode(word);
+        if (code) add(code);
+        else bad.push(word);
+      }
     }
     return out;
   }
 
-  const HANDLE_LISTS = new Set(['favoriteAuthors', 'ignoredAuthors']);
+  const HANDLE_LISTS = new Set(['favoriteAuthors', 'ignoredAuthors', 'otherAccounts']);
+  const isHandle = (h) => HANDLE_RE.test(h) && !RESERVED_PATHS.has(h.toLowerCase());
+
+  /** What of the text typed into a list setting can't be used: the words left out by normalize(). */
+  function badEntries(key, list) {
+    if (key === 'languages') {
+      const bad = [];
+      normLanguages(list, bad);
+      return bad;
+    }
+    return HANDLE_LISTS.has(key) ? list.filter((h) => !isHandle(h)) : [];
+  }
 
   function normalize(raw) {
     const s = { ...DEFAULTS, ...(raw && typeof raw === 'object' ? raw : {}) };
@@ -85,11 +132,13 @@
       if (Array.isArray(s[k])) s[k] = NS.util.parseList(s[k].join('\n'), opts);
       else if (typeof s[k] === 'string') s[k] = NS.util.parseList(s[k], opts);
       else s[k] = [...DEFAULTS[k]];
+      if (opts.handles) s[k] = s[k].filter(isHandle);
     }
+    s.myFollowersOverride = Math.round(s.myFollowersOverride);
     s.languages = normLanguages(s.languages);
     // Only something that can be an X handle; anything else (a typo, a pasted page URL) means "not set".
     s.myHandle = NS.util.normHandle(s.myHandle || '');
-    if (!HANDLE_RE.test(s.myHandle) || RESERVED_PATHS.has(s.myHandle.toLowerCase())) s.myHandle = '';
+    if (!isHandle(s.myHandle)) s.myHandle = '';
     if (!['auto', 'yes', 'no'].includes(s.premium)) s.premium = 'auto';
     if (!['boost', 'strict'].includes(s.nicheMode)) s.nicheMode = 'boost';
     if (!['boost', 'strict', 'off'].includes(s.topicFocus)) s.topicFocus = DEFAULTS.topicFocus;
@@ -106,11 +155,19 @@
     return normalize(settings);
   }
 
-  async function save(patch) {
-    const ext = globalThis.browser ?? globalThis.chrome;
-    const next = normalize({ ...(await load()), ...patch });
-    await ext.storage.local.set({ settings: next });
-    return next;
+  // One save at a time per page, each on what is stored by then, so two quick changes (or a change made in
+  // another tab or the popup) can't undo each other.
+  let saving = Promise.resolve();
+  function save(patch) {
+    const run = async () => {
+      const ext = globalThis.browser ?? globalThis.chrome;
+      const next = normalize({ ...(await load()), ...patch });
+      await ext.storage.local.set({ settings: next });
+      return next;
+    };
+    const done = saving.then(run, run);
+    saving = done.catch(() => {});
+    return done;
   }
 
   /** Who "you" are for scoring: handle, follower count and Premium status. */
@@ -125,6 +182,7 @@
     return {
       handle,
       handleL,
+      id: p.id || null, // X's number for the account: it stays the same when the handle changes
       followers,
       followersSource: S.myFollowersOverride > 0 ? 'manual' : detected != null ? 'detected' : 'default',
       detectedFollowers: detected,
@@ -136,10 +194,17 @@
   /**
    * First run: the welcome prompt to import your history shows until you import or skip
    * (storage key `onboarding`, { done, how, at }). An install that already has replies or
-   * posts logged, such as one updated from an older version, never sees it.
+   * posts logged, such as one updated from an older version, never sees it. While the first
+   * import runs ({ done: false, how: 'importing', at }) setup isn't over, although replies are
+   * coming in. The importing tab renews `at` as it goes (main.js, importBeat), so an import whose
+   * tab was closed stops counting soon.
    */
-  function onboardingPending(onboarding, { replyLog, postLog } = {}) {
+  const IMPORT_STALE_MS = 3 * 60 * 1000; // a background tab's timers run about once a minute
+  const importing = (onboarding, now = Date.now()) =>
+    !!(onboarding && !onboarding.done && onboarding.how === 'importing' && Math.abs(now - onboarding.at) < IMPORT_STALE_MS);
+  function onboardingPending(onboarding, { replyLog, postLog } = {}, now = Date.now()) {
     if (onboarding && onboarding.done) return false;
+    if (importing(onboarding, now)) return true;
     return !Object.keys(replyLog || {}).length && !Object.keys(postLog || {}).length;
   }
 
@@ -168,7 +233,7 @@
     !!(stored && typeof stored.k === 'string' && k && stored.k === k && now - stored.at >= 0 && now - stored.at < LINK_KEY_TTL_MS);
 
   NS.settings = {
-    DEFAULTS, normalize, load, save, effectiveMe, onboardingPending, importUrl, catchupUrl, IMPORT_DAYS,
+    DEFAULTS, NUM_RANGES, normalize, badEntries, load, save, effectiveMe, onboardingPending, importing, importUrl, catchupUrl, IMPORT_DAYS,
     LINK_KEY, authorizeLink, linkKeyValid,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.settings;

@@ -35,7 +35,11 @@ score            = log scale of (est. reply views × value modifiers), where 100
   - A language you don't reply in ×0.3 (a new install starts with your browser's languages; empty allows all)
   - Heated or ratio'd thread ×0.75
 
-All numbers are adjustable on the settings page.
+All numbers are adjustable on the settings page. The estimate is a middle value: one reply often lands several times above or below it, so the tooltip gives a likely range too.
+
+### Niche and muted keywords
+
+Keywords match whole words, whatever their case or accents, with regular plurals: `founder` also finds "Founders", and `art` doesn't find "start". `bread*` finds every word that starts with "bread", and a phrase such as `home baking` matches with any spacing. In languages written without spaces (Chinese, Japanese, Thai and others) a keyword matches anywhere in the text. Lists take commas (also ，、；) and new lines.
 
 ### The optional AI and research topic
 
@@ -59,7 +63,7 @@ Every part of the model starts from the defaults above and switches to learned v
 
 | What | Learned from | Kicks in after |
 | --- | --- | --- |
-| **How posts gain views** (view curve per account size, views per follower) | Posts you scroll past, seen at two different ages | 30+ before/after pairs |
+| **How posts gain views** (view curve per account size, views per follower) | Posts you scroll past, seen at two different ages (views per follower: first within 30 minutes, then after an hour) | 30+ before/after pairs |
 | **How visible replies are** (top-reply share, competition curve, Premium boost) | Other people's replies in posts you open | 200+ replies observed, plus validation on 20+ of your settled replies across at least 5 threads |
 | **Calibration + every reach modifier**, with an error range | Your own replies, once they're 12h+ old | 3 replies (scale), 15+ (all modifiers) |
 | **Your interests** | Posts you reply to, More like this / Not for me clicks, and a background sample of what you scroll past | ~15 positives |
@@ -67,6 +71,7 @@ Every part of the model starts from the defaults above and switches to learned v
 
 Safeguards:
 - Reply visibility must beat the defaults on held-out replies from your account by at least 5%, after fitting reach modifiers separately for each candidate. Replies to the same parent stay in the same validation fold. Calibration and reach modifiers also use cross-validation. These checks reduce overfitting; they do not guarantee future accuracy.
+- Views per follower stay between a quarter and twice the default. Feeds favour posts that are already spreading, so what you scroll past overstates how far a typical post goes.
 - View-curve shapes blend smoothly across account sizes, avoiding abrupt score changes at follower-count boundaries. View curves are fitted to observed growth, not selected by the reply-validation check.
 - When niche keywords and the topic classifier both match, the stronger interest boost applies once.
 - Recent replies count more (60-day half-life), so it follows changes in X's algorithm.
@@ -74,9 +79,11 @@ Safeguards:
 
 Your replies' real view counts are read whenever they load on X. The easiest way is **your Replies tab** (use **Refresh stats** in the popup). Your follower count is recorded whenever your profile loads.
 
-**First run:** installing Reply Radar opens the insights page on a welcome screen that asks for your niche keywords (optional) and offers to import your history before anything else; X and the popup show the same prompt (and no badges or panel) until you import or skip. Importing finds the account you are logged in to on X and sets your handle to it. If you skip, the handle is set from the account logged in to X the next time you open it.
+**First run:** installing Reply Radar opens the insights page on a welcome screen that says what it reads and keeps, asks for your niche keywords (optional) and offers to import your history before anything else; X and the popup show the same prompt (and no badges or panel) until you import or skip. Nothing is read or logged before that. Importing finds the account you are logged in to on X and sets your handle to it. If you skip, the handle is set from the account logged in to X the next time you open it.
 
 **Import from X** (top right of the insights page) opens your Replies tab and scrolls back six months for you, then does the same on your Posts tab. (X's Replies tab lists only replies, plus posts you continued in a thread, so both are needed.) Together they import views for every reply and post, and a rebuilt reply-time score for each reply. **Refresh stats** in the popup does the same for the last two weeks. A box at the bottom of the page shows what has been read and has a **Stop** button. Keep the tab in front while it runs: X loads nothing in a background tab. It only scrolls; X makes the same requests as when you scroll yourself. Import and refresh links carry a one-time key that the extension saves just before opening them, so a link from anywhere else (a web page, a post) asks before it scrolls anything or changes your handle.
+
+**Several accounts:** Reply Radar logs one account at a time, the one under **Settings → Your account**. Each entry notes which account made it, so reports, calibration and coaching never mix two of them, and switching back finds everything again. When X is open with another account, a box asks once whether to switch or keep the first one (which adds the other to **Your other accounts**). An account that changes its handle is followed by itself.
 
 Each reply gets a **reply-time score**: its score, predicted views and the post's reply count at the moment you replied.
 
@@ -94,7 +101,8 @@ The popup's **Insights** button opens the insights page. Each area is its own vi
   - best authors to reply to;
   - **score vs views correlation**: above ~0.3 means the score is working for you.
 - **Coaching:**
-  - how your reply style (length, questions, images, links, emoji, speed) and timing (hour, weekday) perform, compared with what the model expected for each post;
+  - how your reply style (length, questions, images, links, emoji) and timing (hour, weekday) perform, compared with what the model expected for each post. A group needs 5 replies, small groups are pulled toward ×1, and one runaway reply counts only so much;
+  - how fast you replied, which compares median views instead: the model already expects more from an early reply;
   - when your top authors usually post.
 - **Followers per 1,000 reply views:** on-niche vs. off-niche, estimated from your follower history. When on-niche views convert better, it offers to set your niche boost to match.
 - **Suggested niche keywords:** words that keep showing up in posts you engage with. One click adds them.

@@ -1,6 +1,6 @@
 {
   "name": "reply-radar",
-  "version": "1.6.1",
+  "version": "1.7.0",
   "private": true,
   "description": "Browser extension that finds the X posts worth replying to and learns what grows your reach. Local-only.",
   "license": "MIT",

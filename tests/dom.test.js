@@ -63,3 +63,32 @@ test('counts on a page in another language stay unknown instead of misread', () 
   const fr = { ...article({ like: '12,5 k J’aime' }), ownerDocument: { documentElement: { lang: 'fr' } } };
   assert.equal(Dom.readMetrics(fr).likes, null);
 });
+
+const script = (text) => ({ querySelectorAll: () => [{ textContent: 'var other = 1' }, { textContent: text }] });
+const stateOf = (viewer, id = '77') => `window.__INITIAL_STATE__=${JSON.stringify({
+  note: 'a "quoted" brace } and \\ slash', session: { user_id: id }, entities: { users: { entities: viewer ? { 77: viewer } : {} } },
+})};window.__META_DATA__={"env":"prod"};`;
+
+test('reads the account logged in from the state X wrote into the page', () => {
+  const v = Dom.pageViewer(script(stateOf({
+    id_str: '77', screen_name: 'DemoUser', name: 'Demo', followers_count: 59, is_blue_verified: true, profile_image_url_https: 'https://pbs.twimg.com/a.jpg',
+  })));
+  assert.deepEqual(v, {
+    id: '77', handle: 'DemoUser', name: 'Demo', avatar: 'https://pbs.twimg.com/a.jpg', followers: 59, verified: true, hasVerification: true,
+  });
+  assert.equal(Dom.pageViewer(script(stateOf({ screen_name: 'DemoUser' }))).followers, null, 'no count: unknown, not 0');
+});
+
+test('a page without a readable account says so instead of failing', () => {
+  for (const text of [stateOf(null), stateOf({ screen_name: { evil: 1 } }), stateOf({ screen_name: 'not a handle' }), stateOf(null, null),
+    'window.__INITIAL_STATE__={"cut off', 'window.__INITIAL_STATE__=null;', '']) {
+    assert.equal(Dom.pageViewer(script(text)), null, text.slice(0, 40));
+  }
+});
+
+test('knows when a photo or a dialog of X\'s covers the page', () => {
+  const doc = (open) => ({ querySelector: () => (open ? {} : null) });
+  assert.equal(Dom.overlayOpen(doc(false), '/writer/status/123/photo/1'), true);
+  assert.equal(Dom.overlayOpen(doc(false), '/writer/status/123'), false);
+  assert.equal(Dom.overlayOpen(doc(true), '/home'), true);
+});

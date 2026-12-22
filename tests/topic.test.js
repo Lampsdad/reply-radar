@@ -163,3 +163,26 @@ test('author bios: "AI at Meta" and @AIatMeta are a lab', () => {
   assert.notEqual(topic.classifyAuthor('Using AI at metabolomics core facility').tier, 'lab');
   assert.notEqual(topic.classifyAuthor('Writing about AI and Meta').tier, 'lab');
 });
+
+test('everyday phrases with an AI word in them are not evidence', () => {
+  for (const s of ['Claude Monet painted water lilies', 'The Transformers movie was fun', 'My llama farm is growing', 'Jax at the park today',
+    'The lab results are in and the student is fine', 'A paper towel holds more than you think', 'Our business model is broken']) {
+    assert.ok(topic.classifyText(s).p < 0.4, `${s} ${topic.classifyText(s).p}`);
+  }
+  assert.ok(topic.classifyText('The Transformers movie was fun, but the LLM benchmark was better').p > 0.5);
+});
+
+test('model sizes, softmax and AI terms in other languages count', () => {
+  for (const s of ['We trained a 7B model from scratch', 'A 1.5b parameter model on a phone', 'Softmax temperature explained', 'JAX in 100 lines',
+    '大模型正在改变世界', '我用Claude写代码', 'Wir trainieren ein Sprachmodell']) {
+    assert.ok(topic.classifyText(s).p >= 0.5, `${s} ${topic.classifyText(s).p}`);
+  }
+});
+
+test('a post that just counts as on-topic gets some of the boost', () => {
+  const r = score(post({ text: 'Claude wrote my whole test suite' }), { topicFocus: 'boost' });
+  const m = mod(r, /AI\/ML post/).mult;
+  assert.ok(m > 1.1 && m < 1.3, `×${m}`);
+  const sure = score(post({ text: 'New LLM benchmark: transformer attention head ablations on arXiv' }), { topicFocus: 'boost' });
+  assert.ok(Math.abs(mod(sure, /post/).mult - 1.8) < 0.01);
+});

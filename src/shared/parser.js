@@ -88,6 +88,25 @@
     return Array.from(text).slice(range[0], range[1]).join('');
   }
 
+  // full_text holds every link as t.co/…; this maps each to what X shows in its place: the address
+  // (shortened by X), or nothing for attached pictures and the post you quoted.
+  function linkText(entities, media, isQuote, quotedId) {
+    const out = {};
+    for (const m of media) if (m && str(m.url)) out[m.url] = '';
+    for (const u of entities.urls || []) {
+      if (!u || !str(u.url)) continue;
+      const quoted = isQuote && quotedId && POST_URL_RE.test(u.expanded_url || '') && u.expanded_url.includes('/status/' + quotedId);
+      out[u.url] = quoted ? '' : str(u.display_url) || str(u.expanded_url) || u.url;
+    }
+    return out;
+  }
+
+  /** The text as X shows it, with t.co links replaced by what they stand for. */
+  function readable(text, links) {
+    return String(text == null ? '' : text)
+      .replace(/https?:\/\/t\.co\/\w+/g, (u) => (links && Object.prototype.hasOwnProperty.call(links, u) ? links[u] : u)).trim();
+  }
+
   function hostOf(url) {
     try { return new URL(url).hostname.toLowerCase(); } catch (_) { return null; }
   }
@@ -115,6 +134,8 @@
     // X includes the quoted post's own URL as an entity. It isn't an external
     // link in your commentary, and shouldn't make every quote a "link post".
     const urls = (entities.urls || []).filter((u) => !POST_URL_RE.test(u.expanded_url || u.url || ''));
+    const isQuote = !!L.is_quote_status;
+    const quotedId = postId(L.quoted_status_id_str) || postId(quotedRestId(n.quoted_status_result));
     return {
       id,
       source: 'gql',
@@ -130,6 +151,7 @@
       createdAt: NS.util.snowflakeTime(id) || Date.parse(L.created_at) || null,
       text: fullText,
       displayText: note ? fullText : displayText(fullText, L.display_text_range),
+      links: linkText(entities, media, isQuote, quotedId),
       urlCount: urls.length,
       linkDomains: urls.map((u) => hostOf(u.expanded_url || u.url)).filter(Boolean),
       hashtagCount: (entities.hashtags || []).length,
@@ -147,8 +169,8 @@
       inReplyToUserId: str(L.in_reply_to_user_id_str),
       inReplyToHandle: typeof L.in_reply_to_screen_name === 'string' && HANDLE_RE.test(L.in_reply_to_screen_name) ? L.in_reply_to_screen_name : null,
       conversationId: postId(L.conversation_id_str),
-      isQuote: !!L.is_quote_status,
-      quotedId: postId(L.quoted_status_id_str) || postId(quotedRestId(n.quoted_status_result)),
+      isQuote,
+      quotedId,
       hasMedia: media.length > 0,
       promoted: !!promoted,
       replyLimited: !!(limited || hasReplyLimit(n.limitedActionResults)),
@@ -248,6 +270,6 @@
     return out;
   }
 
-  NS.parser = { extract, extractNotifications, parseUser };
+  NS.parser = { extract, extractNotifications, parseUser, readable };
   if (typeof module === 'object' && module.exports) module.exports = NS.parser;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
