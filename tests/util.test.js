@@ -96,9 +96,11 @@ test('keywords match the usual spellings of the same words', () => {
     ["don't", 'I don’t know'], ["baker's", 'the baker’s dozen'], ['café', 'my cafe\u0301 is open'], ['home baking', 'home  baking'],
     ['home baking', 'home\nbaking'], ['home baking', 'home-baking'], ['home baking', '#HomeBaking'], ['home-baking', 'home baking'],
     ['bread', 'BREAD!'], ['bread', 'two breads'], ['bread', 'ＢＲＥＡＤ'], ['crypto*', 'cryptography'], ['$btc', 'buy $BTC now'],
+    ['#ai', 'all about #AI!'], ['#ai*', '#airdrop'], ['c++', 'I write C++, mostly'], ['1. FC Köln', 'heute spielt der 1. FC Köln'], ['node.js', 'use Node.js'],
   ];
   for (const [k, text] of same) assert.ok(finds(k, text), `${k} in ${JSON.stringify(text)}`);
-  for (const [k, text] of [['bread', 'breadth'], ['ai', 'said'], ['home baking', 'home is baking'], ['cat', 'concatenate']]) {
+  for (const [k, text] of [['bread', 'breadth'], ['ai', 'said'], ['home baking', 'home is baking'], ['cat', 'concatenate'],
+    ['#ai', '#airdrop now'], ['$eth', '$ethos'], ['c++', 'abc++'], ['*', 'anything']]) {
     assert.ok(!finds(k, text), `${k} not in ${text}`);
   }
 });

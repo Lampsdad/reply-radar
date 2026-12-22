@@ -147,13 +147,10 @@
     $('#welcome-import').href = Settings.importUrl();
     $('#welcome-topic').checked = S.topicFocus !== 'off';
     $('#welcome-langs').hidden = !S.languages.length;
-    $('#welcome-langs').textContent = `Posts that aren't in ${S.languages.map(langName).join(' or ')} score lower, going by your browser's language. ` +
+    $('#welcome-langs').textContent = `Posts that aren't in ${S.languages.map(U.langName).join(' or ')} score lower, going by your browser's language. ` +
       'You can change that under Settings too.';
   }
 
-  function langName(code) {
-    try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch (_) { return code; }
-  }
 
   function readField(el) {
     switch (el.dataset.type) {
@@ -181,6 +178,9 @@
     toast(msg);
   }
 
+  // An author is a favorite or ignored, never both: naming them in one list takes them off the other.
+  const OTHER_LIST = { favoriteAuthors: ['ignoredAuthors', 'ignored'], ignoredAuthors: ['favoriteAuthors', 'a favorite'] };
+
   for (const el of document.querySelectorAll('[data-key]')) {
     if (el.type === 'range') el.addEventListener('input', () => showValue(el));
     el.addEventListener('change', () => {
@@ -202,17 +202,24 @@
         return;
       }
       const bad = Array.isArray(value) ? Settings.badEntries(key, value) : [];
-      const kind = key === 'languages' ? 'a language Reply Radar knows' : 'an X handle';
+      const [kind, kinds] = key === 'languages' ? ['a language Reply Radar knows', 'languages Reply Radar knows'] : ['an X handle', 'X handles'];
       const list = bad.map((b) => `“${b}”`).join(', ');
       if (bad.length && !next.length) {
-        refuse(`Not saved: ${list} isn't ${kind}`);
+        refuse(`Not saved: ${list} ${bad.length === 1 ? "isn't" : "aren't"} ${bad.length === 1 ? kind : kinds}`);
         return;
       }
       el.removeAttribute('aria-invalid');
       let msg = 'Saved';
-      if (bad.length) msg = `Saved without ${list}: not ${kind}`;
+      if (bad.length) msg = `Saved without ${list}: not ${bad.length === 1 ? kind : kinds}`;
       else if (typeof value === 'number' && value !== next) msg = `Saved as ${next.toLocaleString()}: ${value < lo || value > hi ? `use ${range}` : 'use a whole number'}`;
-      saveSettings({ [key]: value }, msg);
+      const patch = { [key]: value };
+      const [other, was] = OTHER_LIST[key] || [];
+      const moved = other ? S[other].filter((h) => next.some((n) => n.toLowerCase() === h.toLowerCase())) : [];
+      if (moved.length) {
+        patch[other] = S[other].filter((h) => !moved.includes(h));
+        msg += `. No longer ${was}: ${moved.map((h) => '@' + h).join(', ')}`;
+      }
+      saveSettings(patch, msg);
     });
   }
 
@@ -271,7 +278,7 @@
       [`${ins.settled}<small>of ${ins.total}</small>`, 'Replies settled', 'A reply settles at 12h'],
       [ins.correlation == null ? DASH : ins.correlation.toFixed(2) + estMark, 'Score vs views', needScored || estNote || 'Rank correlation; above 0.3 works'],
       [ins.within2x == null ? DASH : pct(ins.within2x) + estMark, 'Predictions within 2×', needScored || estNote || 'Of settled replies with a score'],
-      [String(ins.replyBacks), 'Authors answered', 'Replied to you or liked your reply'],
+      [String(ins.replyBacks), 'Authors answered', 'Seen replying to you or liking your reply'],
     ]);
 
     $('#by-score-est').hidden = !(ins.scored && ins.mostlyRebuilt);
@@ -288,8 +295,8 @@
       fitted: 'Fitted the overall scale and every reach modifier on your replies.',
     }[W.method] || '';
     const rebuiltText = ins.rebuilt ? ` ${ins.rebuilt} of ${ins.scored} scores were rebuilt after the fact (replies Reply Radar didn't see you post, e.g. from the X app); they are marked ~.` : '';
-    $('#learned').innerHTML = `Your replies get ${fmtX(Math.exp(W.intercept || 0))} what the defaults expect (${U.countOf(W.n || 0, 'reply', 'replies')} used); a single one often lands ` +
-      `${fmtX(Math.exp(W.sigma || 1))} above or below its estimate. ${esc(methodText)}${esc(rebuiltText)} <a href="#learning">Learning</a> has the details.`;
+    $('#learned').innerHTML = `${W.n && W.method !== 'default' ? `Your replies get ${fmtX(Math.exp(W.intercept || 0))} what the defaults expect (${U.countOf(W.n, 'reply', 'replies')} used); a single one can easily land ` +
+      `${fmtX(Math.exp(W.sigma || 1))} above or below its estimate. ` : ''}${esc(methodText)}${esc(rebuiltText)} <a href="#learning">Learning</a> has the details.`;
 
     // The reply count on the post is part of the reply-time score, so without one there is nothing to bucket.
     $('#buckets').innerHTML = ins.settled
@@ -325,7 +332,7 @@
             const age = (Date.now() - e.createdAt) / 60000;
             const back = e.replyBack ? 'Answered you' : e.authorLiked ? 'Liked your reply' : '';
             return `<tr>
-              <td class="num">${U.fmtAge(age)} ago</td>
+              <td class="num">${U.fmtAgo(age)}</td>
               <td><a href="https://x.com/${esc(e.parentHandle || 'i')}/status/${esc(e.parentId)}" target="_blank" rel="noopener">@${esc(e.parentHandle || '?')}</a>${back ? `<span class="sub">${back}</span>` : ''}</td>
               <td class="num">${s && Number.isFinite(s.score) ? `${est}<span class="score t-${Scoring.tierOf(s.score).id}">${esc(s.score)}</span>` : DASH}</td>
               <td class="num">${s ? est + U.fmtNum(s.predicted) : DASH}</td>
@@ -356,7 +363,7 @@
     const s = p.summary;
     const { post, quote } = p.kinds;
     // Views keep growing for days, so every post is compared at the same age.
-    const sameAge = 'Each post is measured at the same age, 24–72 hours after posting, so new and old posts compare fairly. Covers your posts from the last 90 days.';
+    const sameAge = 'Each post is compared by its views 24–72 hours after posting, so new and old posts compare fairly. Covers your posts from the last 90 days.';
     $('#posts-finding').innerHTML = post.n || quote.n
       ? `Median <b>${num(post.medianViews)}</b> views for original posts and <b>${num(quote.medianViews)}</b> for quotes. ${sameAge}`
       : `${sameAge} Views are counts, not unique people.`;
@@ -494,7 +501,7 @@
         ['Posts you rated down', U.fmtNum(rs.nNeg)],
         ['Background posts sampled', U.fmtNum(rs.nBg)],
         ['Words learned', U.fmtNum(rs.vocab)],
-      ]),
+      ], 'Raises posts like the ones you reply to and rate up, and lowers the kind you rate down. Starts after about 15 posts you replied to or rated up and 60 background ones.'),
     ];
     // Two columns of two cards: the long view-curve card with interests, the two reply cards together.
     $('#learn-cards').innerHTML = `<div class="span-6 stack">${cards[0]}${cards[3]}</div><div class="span-6 stack">${cards[1]}${cards[2]}</div>`;
@@ -509,14 +516,14 @@
       }).join('')
     }</tbody></table>${learnedW ? '' : `<p class="note">${(W.n || 0) < MIN_FIT
       ? `Each modifier is re-estimated from your own results once ${MIN_FIT} or more settled replies carry a reply-time score (${W.n || 0} so far).`
-      : `Values learned from your ${W.n} replies didn't predict other replies of yours better than the defaults, so the defaults stay in use. This is checked again as you reply more.`}</p>`}`;
+      : `Values learned from your ${W.n} replies didn't predict other replies of yours clearly better than ${W.method === 'calibrated' ? 'adjusting the overall scale alone' : 'the defaults'}, so the default modifiers stay in use. This is checked again as you reply more.`}</p>`}`;
 
     const suggestions = Relevance.suggestKeywords(data.relevance || Relevance.empty(), S.nicheKeywords);
     $('#suggest').innerHTML = suggestions.length
       ? `<div class="chips">${suggestions.map((s) => `<span class="chip">${esc(s.token)} <span class="faint">${Math.round(s.count)}</span>
           <button type="button" data-add-kw="${esc(s.token)}" aria-label="Add ${esc(s.token)} to niche keywords">Add</button></span>`).join('')}</div>
          <p class="note">Words that keep showing up in posts you reply to or rate up, but rarely elsewhere.</p>`
-      : '<p class="empty">Reply to, or rate up, posts in your niche. Words that keep coming up show here.</p>';
+      : '<p class="empty">Nothing yet: no word keeps coming up in the posts you reply to or rate up while being rare elsewhere.</p>';
 
     const F = models.followers || {};
     if (F.method === 'fitted') {
@@ -661,21 +668,38 @@
 
   // First run: the welcome screen until the import is made or skipped. Opening the import
   // keeps it up with a note, until the X tab reports in (an onboarding or data change).
-  let importOpened = false;
-  const welcomeText = $('#welcome-text').textContent;
+  let importOpened = 0; // when
+  const opening = () => Date.now() - importOpened < Settings.IMPORT_STALE_MS;
+  const loginNeeded = () => !!(onboarding && !onboarding.done && onboarding.how === 'login' && onboarding.at > importOpened);
+  // An import that began and neither finished nor was stopped: its tab was closed or left.
+  const importCut = () => !!(onboarding && !onboarding.done && onboarding.how === 'importing' && !Settings.importing(onboarding));
   function renderWelcome() {
     const show = Settings.onboardingPending(onboarding, data);
     $('#welcome').hidden = !show;
     setTitle();
-    const going = show && (importOpened || Settings.importing(onboarding));
+    const going = show && (Settings.importing(onboarding) || (opening() && !importCut() && !loginNeeded()));
     $('#welcome-import').textContent = going ? 'Open the import again' : 'Import from X';
-    $('#welcome-text').textContent = welcomeText;
+    $('#import-cut').hidden = show || !importCut();
+    let status = '';
     if (going) {
       const n = [U.countOf(Object.keys(data.replyLog).length, 'reply', 'replies'), U.countOf(Object.keys(data.postLog || {}).length, 'post', 'posts')];
-      $('#welcome-text').textContent = `Importing in the X tab: ${n.join(' and ')} so far. Keep that tab in front until its box says Done; this page opens up by itself then.`;
+      status = `Importing in the X tab: ${n.join(' and ')} so far. Keep that tab in front until its box says Done; this page opens up by itself then.`;
+    } else if (loginNeeded()) {
+      status = "You aren't logged in to X in this browser. Log in there, then press Import from X again.";
+    } else if (importCut()) {
+      status = 'The import stopped before it had read anything: its tab was closed or moved to another page. You can start it again.';
     }
+    $('#welcome-status').hidden = !status;
+    if ($('#welcome-status').textContent !== status) $('#welcome-status').textContent = status;
   }
-  $('#welcome-import').addEventListener('click', () => { importOpened = true; renderWelcome(); });
+  $('#welcome-import').addEventListener('click', () => { importOpened = Date.now(); renderWelcome(); });
+  $('#import-cut-ok').addEventListener('click', async () => {
+    onboarding = { done: true, how: 'imported', at: Date.now() };
+    await ext.storage.local.set({ onboarding });
+    renderWelcome();
+  });
+  // Nothing is written when an import goes quiet, so look now and then whether it still runs.
+  setInterval(() => { if (!$('#welcome').hidden) renderWelcome(); }, 10000);
   // Import links scroll X for you, so they carry a one-time key saved first (Settings.authorizeLink);
   // X asks before following one without it. The plain href stays as the fallback.
   for (const a of document.querySelectorAll('a[data-keyed="import"]')) {
@@ -808,7 +832,7 @@
     if (!confirm(`Replace what Reply Radar has stored here with this backup?\n\n${list.join('\n')}${notes.length ? '\n\n' + notes.join('\n') : ''}`)) return;
     const out = {};
     for (const k of keys) out[k] = cleaned[k].value;
-    if (Settings.onboardingPending(onboarding, data)) out.onboarding = { done: true, how: 'restored', at: Date.now() };
+    if (Settings.onboardingPending(onboarding, data) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
     await ext.storage.local.set(out);
     await reloadAll();
     toast('Backup restored');

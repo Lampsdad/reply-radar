@@ -37,7 +37,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
     location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} },
     history: { state: null, replaceState(_s, _t, url) { catchupUi.url = url; } },
-    window: { scrollTo() { catchupUi.scrolls++; }, stop() { catchupUi.stoppedMoving++; } },
+    window: { scrollTo() { catchupUi.scrolls++; }, stop() { catchupUi.stoppedMoving++; }, addEventListener(name, fn) { listeners[name] = fn; } },
     document: { body: {}, documentElement: { scrollHeight: 5000 }, hidden: false,
       addEventListener(n, fn) { listeners[n] = fn; }, dispatchEvent() {},
       querySelectorAll(sel) { return sel.startsWith('article') ? page.articles : []; } },
@@ -69,7 +69,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const noop = () => {};
   c.Clout.ui = { setHandlers(h) { handlers = h; }, installTooltipHandlers: noop, watchTheme: noop, dropTheme: noop,
     decorate(article, rec, res) { badges.push({ id: rec.id, excluded: res.excluded, article }); }, undecorate: noop, removeAll: noop,
-    installCopyHandlers: noop, addCopyButton: noop, removeCopyButtons: noop,
+    installCopyHandlers: noop, addCopyButton: noop, removeCopyButtons: noop, explainBadges() { page.explained = (page.explained || 0) + 1; },
     panel: {
       apply(S, { hidden = false } = {}) { panelUi.applied.push({ show: S.showPanel, hidden }); },
       update(items, meta) { panelUi.updates.push({ ids: items.map((x) => x.t.id), ...meta }); },
@@ -79,7 +79,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
       show(onStop) { this.el = {}; catchupUi.shown++; catchupUi.stop = onStop; },
       update(msg) { catchupUi.messages.push(msg); },
       finish(msg) { catchupUi.finished = msg; },
-      ask(msg, buttons) { this.el = {}; catchupUi.asked = { msg, buttons }; },
+      ask(msg, buttons, link) { this.el = {}; catchupUi.asked = { msg, buttons, link }; },
       hide() { this.el = null; catchupUi.hidden++; },
     } };
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../src/content/main.js'), 'utf8'), c);
@@ -405,11 +405,12 @@ for (const namespace of ['chrome', 'browser']) {
     assert.equal(plain.catchup.shown, 0);
   });
 
-  test('the first run asks to import before showing anything, and "Skip for now" remembers the answer', async () => {
+  test('the first run asks to import before showing anything, and "Start without importing" remembers the answer', async () => {
     const b = await browser({ onboarding: null });
     assert.ok(b.catchup.asked, 'the welcome prompt shows');
     assert.match(b.catchup.asked.msg, /reads the posts, profiles and notifications X shows you.*stays in this browser/);
-    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Skip for now"]');
+    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Start without importing"]');
+    assert.match(b.catchup.asked.link.url, /PRIVACY\.md$/);
     b.catchup.asked.buttons[1].onClick();
     const saved = b.writes.find((w) => w.onboarding);
     assert.deepEqual([saved.onboarding.done, saved.onboarding.how], [true, 'skipped']);
@@ -442,7 +443,7 @@ for (const namespace of ['chrome', 'browser']) {
 
   test('a link from elsewhere cannot start anything before setup: the welcome prompt shows instead', async () => {
     const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser', hash: '#rr-import=180', trusted: false });
-    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Skip for now"]');
+    assert.equal(JSON.stringify(b.catchup.asked.buttons.map((x) => x.label)), '["Import","Start without importing"]');
     assert.equal(b.catchup.shown, 0);
   });
 
@@ -533,6 +534,14 @@ for (const namespace of ['chrome', 'browser']) {
     assert.deepEqual([b.db.onboarding.done, b.db.onboarding.how], [true, 'skipped']);
   });
 
+  test('an import without anyone logged in says so, also to the welcome page', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { hash: '#rr-import=180' });
+    await b.settle();
+    for (let i = 0; i < 200 && !b.catchup.finished; i++) { b.runOnce(); await b.settle(); }
+    assert.match(b.catchup.finished, /^Log in to X/);
+    assert.deepEqual([b.db.onboarding.done, b.db.onboarding.how], [false, 'login']);
+  });
+
   test('while another tab runs the first import, this one neither asks nor draws', async () => {
     const running = { done: false, how: 'importing', at: base - 60000 };
     const b = await browser({ onboarding: running, replyLog: { 1: { id: '1', createdAt: base } } });
@@ -546,6 +555,51 @@ for (const namespace of ['chrome', 'browser']) {
     b.changed({ profile: { newValue: { handleL: 'demouser' } } });
     b.runTimers();
     assert.equal(b.panel.applied.at(-1).hidden, false);
+  });
+
+  test('the welcome box makes way when another tab starts the import, and comes back if that is given up', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace);
+    b.runTimers();
+    assert.ok(b.catchup.asked);
+    b.catchup.asked = null;
+    const hidden = b.catchup.hidden;
+    b.changed({ onboarding: { newValue: { done: false, how: 'importing', at: base } } });
+    b.runTimers();
+    assert.equal(b.catchup.hidden, hidden + 1);
+    assert.equal(b.catchup.asked, null);
+    b.changed({ onboarding: { newValue: { done: false, how: 'importing', at: 0 } } }); // its tab was closed before it read anything
+    b.runTimers();
+    b.nodesAdded();
+    b.runTimers();
+    assert.match(b.catchup.asked.msg, /^Welcome/);
+  });
+
+  test('closing the tab in the middle of the first import says so at once', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser/with_replies', hash: '#rr-catchup=180' });
+    await b.settle();
+    assert.deepEqual([b.db.onboarding.how, b.db.onboarding.at], ['importing', base]);
+    b.event('pagehide');
+    await b.settle();
+    assert.deepEqual([b.db.onboarding.done, b.db.onboarding.how, b.db.onboarding.at], [false, 'importing', 0]);
+  });
+
+  test('a new install explains the numbers on the posts once', async () => {
+    const at = F.idAt(base - 600e3);
+    const b = await browser({ onboarding: { done: true, how: 'skipped', at: base - 1000 } });
+    b.page.articles = [{ id: at, handle: 'writer' }];
+    b.ingest([F.tweet({ id: at, author: F.user({ id: '2', handle: 'writer' }) })], 'HomeTimeline');
+    b.runTimers();
+    await b.settle();
+    b.nodesAdded();
+    b.runTimers();
+    assert.equal(b.page.explained, 1);
+    assert.equal(b.db.onboarding.explained, true);
+    // Someone who set it up long ago knows them.
+    const old = await browser({ onboarding: { done: true, how: 'imported', at: base - 30 * 864e5 } });
+    old.page.articles = [{ id: at, handle: 'writer' }];
+    old.ingest([F.tweet({ id: at, author: F.user({ id: '2', handle: 'writer' }) })], 'HomeTimeline');
+    old.runTimers();
+    assert.equal(old.page.explained, undefined);
   });
 
   test('skipping setup in the popup or on the insights page also finds your handle', async () => {

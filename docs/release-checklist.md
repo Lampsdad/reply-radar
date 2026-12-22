@@ -14,8 +14,8 @@ npm run lint:firefox                                # Mozilla's addons-linter
 
 The smoke test installs the Firefox ZIP into an empty profile whose browser languages are German and
 French, then checks that the welcome page opens, that only the browser's languages are saved (no
-handle, keywords or data), that the popup and every insights view render with no data, that **Skip
-for now** finishes setup, and that nothing logs an error. It never visits X. Set `SMOKE_SHOTS=1` to
+handle, keywords or data), that the popup and every insights view render with no data, that **Start
+without importing** finishes setup, and that nothing logs an error. It never visits X. Set `SMOKE_SHOTS=1` to
 save a screenshot of each page in `dist/smoke/`.
 
 ## 2. By hand, on live X
@@ -54,7 +54,7 @@ says: unzip it and **Load unpacked** in Chrome or Brave. In Firefox, load the ZI
 
 **Skipped setup**
 
-- [ ] In another fresh profile, choose **Skip for now** on the welcome page, then open X: the account becomes yours within a few seconds (the insights page shows its handle) and replies are logged from then on.
+- [ ] In another fresh profile, choose **Start without importing** on the welcome page, then open X: the account becomes yours within a few seconds (the insights page shows its handle) and replies are logged from then on.
 
 **Updates**
 

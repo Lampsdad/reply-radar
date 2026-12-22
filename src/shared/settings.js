@@ -232,9 +232,11 @@
   const linkKeyValid = (stored, k, now = Date.now()) =>
     !!(stored && typeof stored.k === 'string' && k && stored.k === k && now - stored.at >= 0 && now - stored.at < LINK_KEY_TTL_MS);
 
+  const PRIVACY_URL = 'https://github.com/Lampsdad/reply-radar/blob/main/PRIVACY.md';
+
   NS.settings = {
-    DEFAULTS, NUM_RANGES, normalize, badEntries, load, save, effectiveMe, onboardingPending, importing, importUrl, catchupUrl, IMPORT_DAYS,
-    LINK_KEY, authorizeLink, linkKeyValid,
+    DEFAULTS, NUM_RANGES, normalize, badEntries, load, save, effectiveMe, onboardingPending, importing, IMPORT_STALE_MS, importUrl, catchupUrl, IMPORT_DAYS,
+    LINK_KEY, authorizeLink, linkKeyValid, PRIVACY_URL,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.settings;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

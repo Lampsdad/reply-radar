@@ -38,6 +38,7 @@
         <div>
           <h1 id="replies-h">Replies</h1>
           <p class="sub" id="replies-finding">Loading…</p>
+          <p class="sub" id="import-cut" hidden>The import stopped before it was done, so this is only part of your history. <b>Import from X</b> (top right) reads the rest. <button type="button" class="text-btn" id="import-cut-ok">Keep it as it is</button></p>
         </div>
       </div>
       <div class="kpis" id="kpis"></div>
@@ -262,7 +263,7 @@
             <small>Used only while the AI and research topic is on.</small>
           </label>
           <label class="field wide">
-            <span>Muted keywords (strong penalty)</span>
+            <span>Muted keywords (score far lower, never in the panel)</span>
             <textarea rows="2" data-key="mutedKeywords" data-type="list"></textarea>
           </label>
           <label class="field">
@@ -410,11 +411,13 @@
         <p class="note field wide" id="welcome-langs" hidden></p>
       </div>
       <h2 class="welcome-step">2. Import your history</h2>
-      <p id="welcome-text">Reads your replies and posts from the last 6 months, including ones you made in the X app. It opens X in a new tab, finds the account you are logged in to and scrolls your Replies tab, then your Posts tab, for you. That takes a few minutes; keep that tab in front until its box says Done.</p>
-      <p class="note">Either button turns Reply Radar on, with the reading and logging described above. You can also import later, from the top of this page. Moving from another browser? <button type="button" class="text-btn" id="welcome-restore">Restore a backup</button></p>
+      <p>Reads your replies and posts from the last 6 months, including ones you made in the X app. It opens X in a new tab, finds the account you are logged in to and scrolls your Replies tab, then your Posts tab, for you. That takes a few minutes; keep that tab in front until its box says Done.</p>
+      <p class="note">You can also import later, from the top of this page. Moving from another browser? <button type="button" class="text-btn" id="welcome-restore">Restore a backup</button></p>
       <div class="welcome-actions">
+        <p id="welcome-status" role="status" hidden></p>
+        <p class="note">Either button turns Reply Radar on, with the reading and logging described above.</p>
         <a class="btn primary" id="welcome-import" data-keyed="import" target="_blank" rel="noopener">Import from X</a>
-        <button type="button" class="btn" id="welcome-skip">Skip for now</button>
+        <button type="button" class="btn" id="welcome-skip">Start without importing</button>
       </div>
     </section>
   </div>

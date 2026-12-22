@@ -425,7 +425,7 @@ article.clout-flash::after {
   transition: opacity 180ms ease, transform 240ms var(--clout-ease);
 }
 #clout-toast.show { opacity: 1; transform: translate(-50%, 0); }
-#clout-toast.acts { display: flex; align-items: center; gap: 12px; padding-right: 10px; }
+#clout-toast.acts { max-width: min(480px, calc(100vw - 32px)); display: flex; align-items: center; gap: 12px; padding-right: 10px; }
 #clout-toast.acts.show { pointer-events: auto; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -454,7 +454,8 @@ article.clout-flash::after {
   font: 400 13px/18px var(--clout-font);
   transform: translateX(-50%);
 }
-.clout-c-text { min-width: 0; }
+#clout-catchup > span { min-width: 0; }
+#clout-catchup a { color: inherit; text-underline-offset: 2px; }
 .clout-c-btn {
   flex: none;
   height: 28px;
@@ -469,4 +470,7 @@ article.clout-flash::after {
 .clout-c-btn:hover { background: var(--clout-hover); }
 .clout-c-btn.primary { border-color: transparent; background: var(--clout-accent); color: var(--clout-accent-ink); }
 .clout-c-btn.primary:hover { background: var(--clout-accent); filter: brightness(0.92); }
-#clout-catchup.ask { max-width: min(680px, calc(100vw - 32px)); }
+/* A question: the text beside the mark, the buttons in a row under it. */
+#clout-catchup.ask { flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; max-width: min(520px, calc(100vw - 32px)); padding: 14px 16px; }
+#clout-catchup.ask .clout-mark { margin-top: 1px; }
+#clout-catchup.ask > span { flex: 1 1 calc(100% - 26px); }

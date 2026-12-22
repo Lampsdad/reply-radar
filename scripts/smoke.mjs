@@ -5,7 +5,7 @@
 //   - installing opens the welcome page and saves the browser's languages (de, fr), and nothing else;
 //   - the popup and every view of the insights page render with no data, without "undefined", "NaN"
 //     or "[object Object]" in their text;
-//   - "Skip for now" finishes setup;
+//   - "Start without importing" finishes setup;
 //   - no page logs an error or a warning.
 // It never visits X and needs no account.
 //
@@ -149,12 +149,12 @@ async function main() {
   await go(`${BASE}src/options/options.html#welcome`);
   const skipped = await run(`(async () => {
     const b = [...document.querySelectorAll('button')].find((e) => /skip for now/i.test(e.textContent));
-    if (!b) return 'no Skip for now button';
+    if (!b) return 'no Start without importing button';
     b.click();
     await new Promise((r) => setTimeout(r, 800));
     return JSON.stringify((await browser.storage.local.get('onboarding')).onboarding || null);
   })()`);
-  check('"Skip for now" finishes setup', /"done":true/.test(skipped), skipped);
+  check('"Start without importing" finishes setup', /"done":true/.test(skipped), skipped);
 
   const problems = logs.filter((l) => l.level === 'error' || l.level === 'warn');
   check('no errors or warnings logged', problems.length === 0, problems.slice(0, 3).map((l) => l.text).join(' | '));
