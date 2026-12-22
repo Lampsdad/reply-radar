@@ -167,6 +167,21 @@ test('language and handle settings are cleaned up', () => {
   assert.equal(settings.normalize({ myHandle: '@someone' }).myHandle, 'someone');
 });
 
+test("languages are understood by their names in the browser's own language", () => {
+  const vm = require('node:vm');
+  const { readFileSync } = require('node:fs');
+  const page = vm.createContext({ navigator: { languages: ['de-DE', 'fr'] } });
+  for (const file of ['util', 'settings']) {
+    vm.runInContext(readFileSync(require.resolve(`../src/shared/${file}.js`), 'utf8'), page);
+  }
+  const languages = (text) => [...page.Clout.settings.normalize({ languages: text }).languages];
+  assert.deepEqual(languages('Deutsch und Englisch'), ['de', 'en']);
+  assert.deepEqual(languages('Deutsch, Englisch, Spanisch'), ['de', 'en', 'es']);
+  assert.deepEqual(languages('anglais et allemand'), ['en', 'de']);
+  assert.deepEqual(languages('español, 日本語, French'), ['es', 'ja', 'fr'], 'and still in themselves and in English');
+  assert.deepEqual(languages('German et'), ['de', 'et'], 'Estonian, when it joins nothing');
+});
+
 test('a brand-new account with 0 followers counts as detected', () => {
   const S = settings.normalize({ myHandle: 'newbie' });
   const me = settings.effectiveMe(S, { handleL: 'newbie', followers: 0 });

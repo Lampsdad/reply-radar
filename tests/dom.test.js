@@ -99,3 +99,21 @@ test('knows an open Grok or Chat drawer from its round button', () => {
   assert.equal(Dom.drawerOpen(doc(55, 55)), false);
   assert.equal(Dom.drawerOpen(doc(603, 55)), true);
 });
+
+test('everything put on the page is hidden without content.css, which Firefox removes with the extension', () => {
+  const { readFileSync } = require('node:fs');
+  const read = (file) => readFileSync(require.resolve(`../src/content/${file}`), 'utf8');
+  const css = read('content.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const shown = (selector) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .some(([, selectors, rules]) => selectors.split(',').some((s) => s.trim() === selector) && /(?:^|[;\s])display:/.test(rules));
+  const parts = [...read('ui.js').matchAll(/(\w+(?:\.\w+)?) = document\.createElement\('(\w+)'\)/g)]
+    .filter(([, , tag]) => tag !== 'button'); // the toast's button, inside the toast
+  assert.equal(parts.length, 7, 'badge, tooltip, panel, both catch-up boxes, camera, toast');
+  for (const [whole, name] of parts) {
+    const after = read('ui.js').split(whole).slice(1).map((s) => s.slice(0, 200));
+    assert.ok(after.every((s) => s.includes(`${name}.hidden = true`)), whole);
+  }
+  for (const s of ['.clout-badge', '.clout-copy', '#clout-tooltip', '#clout-panel', '#clout-toast', '#clout-catchup']) {
+    assert.ok(shown(s), `${s} has no display of its own`);
+  }
+});

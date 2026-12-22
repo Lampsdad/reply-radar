@@ -119,6 +119,7 @@
     if (!badge) {
       if (!document.documentElement.dataset.cloutTheme) syncTheme();
       badge = document.createElement('div');
+      badge.hidden = true; // until content.css shows it (see there)
       badge.setAttribute('role', 'button');
       badge.tabIndex = 0;
       badge.innerHTML = '<span class="clout-badge-score"></span><span class="clout-badge-est"></span>';
@@ -259,6 +260,7 @@
         document.getElementById('clout-tooltip')?.remove();
         this.el = document.createElement('div');
         this.el.id = 'clout-tooltip';
+        this.el.hidden = true;
         this.el.setAttribute('role', 'dialog');
         this.el.setAttribute('aria-label', 'Reply Radar score details');
         this.el.tabIndex = -1; // takes the focus when a badge is opened from the keyboard
@@ -406,6 +408,7 @@
       document.getElementById('clout-panel')?.remove(); // an old instance's (see tooltip.ensure)
       const el = document.createElement('section');
       el.id = 'clout-panel';
+      el.hidden = true;
       el.setAttribute('aria-label', 'Reply Radar: top posts to reply to');
       el.innerHTML = `
         <div class="clout-p-head" title="Drag to move">
@@ -611,6 +614,7 @@
       document.getElementById('clout-catchup')?.remove(); // an old instance's too (see tooltip.ensure)
       const el = document.createElement('section');
       el.id = 'clout-catchup';
+      el.hidden = true;
       el.setAttribute('role', 'status');
       el.setAttribute('aria-label', 'Reply Radar catch-up');
       el.innerHTML = `${MARK}<span class="clout-c-text"></span>
@@ -634,6 +638,7 @@
       this.hide();
       const el = document.createElement('section');
       el.id = 'clout-catchup';
+      el.hidden = true;
       el.className = 'ask';
       el.setAttribute('role', 'dialog');
       el.setAttribute('aria-label', 'Reply Radar');
@@ -689,6 +694,7 @@
     if (!document.documentElement.dataset.cloutTheme) syncTheme();
     const wrap = document.createElement('div');
     wrap.className = 'clout-copy';
+    wrap.hidden = true;
     wrap.innerHTML = `<button type="button" class="clout-copy-btn" aria-label="Copy this post as an image" title="Copy as image">${ICON_CAMERA}${ICON_CHECK}</button>`;
     bar.appendChild(wrap);
   }
@@ -709,6 +715,7 @@
         document.getElementById('clout-toast')?.remove(); // an old instance's (see tooltip.ensure)
         this.el = document.createElement('div');
         this.el.id = 'clout-toast';
+        this.el.hidden = true;
         this.el.setAttribute('role', 'status');
         document.body.appendChild(this.el);
       }

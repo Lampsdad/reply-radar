@@ -276,6 +276,7 @@
         `${U.fmtNum(lo.median)} for posts scored ${esc(lo.label)}.` +
         (ins.mostlyRebuilt ? ' <span class="faint">Estimated: these scores were rebuilt after the fact, so they partly know how each post did.</span>' : '');
     }
+    if (ins.settled === 1) return `One settled reply so far, with ${U.countOf(ins.medianViews, 'view', 'views')}.`;
     return `${U.countOf(ins.settled, 'settled reply', 'settled replies')}, with a median of ${U.countOf(ins.medianViews, 'view', 'views')} each.`;
   }
 
@@ -303,7 +304,7 @@
     $('#by-score').innerHTML = !ins.settled
       ? '<p class="empty">No settled replies yet. Keep replying as usual; each reply counts here once it is 12h old.</p>'
       : !ins.scored
-        ? `<p class="empty">None of your ${ins.settled} settled replies has a reply-time score yet. ` +
+        ? `<p class="empty">${ins.settled === 1 ? "Your settled reply doesn't have" : `None of your ${ins.settled} settled replies has`} a reply-time score yet. ` +
           'Use <b>Import from X</b> (top right): Reply Radar scrolls your Replies tab and rebuilds each reply’s score from the post it answers, including replies made in the X app.</p>'
         : barTable('Score', ins.byScore, true);
 
@@ -312,7 +313,7 @@
       calibrated: 'Calibrated the overall scale on your replies.',
       fitted: 'Fitted the overall scale and every reach modifier on your replies.',
     }[W.method] || '';
-    const rebuiltText = ins.rebuilt ? ` ${ins.rebuilt} of ${ins.scored} scores were rebuilt after the fact (replies Reply Radar didn't see you post, e.g. from the X app); they are marked ~.` : '';
+    const rebuiltText = ins.rebuilt ? ` ${ins.scored === 1 ? 'The one score was' : `${ins.rebuilt} of ${ins.scored} scores ${ins.rebuilt === 1 ? 'was' : 'were'}`} rebuilt after the fact (for replies Reply Radar didn't see you post, e.g. from the X app) and marked ~.` : '';
     $('#learned').innerHTML = `${W.n && W.method !== 'default' ? `Your replies get ${fmtX(Math.exp(W.intercept || 0))} what the defaults expect (${U.countOf(W.n, 'reply', 'replies')} used); a single one can easily land ` +
       `${fmtX(Math.exp(W.sigma || 1))} above or below its estimate. ` : ''}${esc(methodText)}${esc(rebuiltText)} <a href="#learning">Learning</a> has the details.`;
 

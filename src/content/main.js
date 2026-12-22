@@ -1289,7 +1289,7 @@
       UI.removeAll();
       UI.removeCopyButtons();
       document.getElementById('clout-panel')?.remove();
-      UI.catchup.ask(`Reply Radar was updated or reloaded${reading ? ', so it stopped reading your history' : ''}. Reload this tab to keep using it.`, [
+      UI.catchup.ask(`Reply Radar was updated, reloaded or removed${reading ? ', so it stopped reading your history' : ''}. Reload this tab to carry on.`, [
         { label: 'Reload', primary: true, onClick: () => location.reload() },
         { label: 'Not now', onClick: () => UI.catchup.hide() },
       ]);
