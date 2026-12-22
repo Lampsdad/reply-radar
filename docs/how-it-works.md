@@ -31,7 +31,7 @@ score            = log scale of (est. reply views × value modifiers), where 100
   - Favorite author ×1.4
   - You follow them ×1.1
   - Off-niche or off-topic ×0.3 (strict modes only; with the AI and research topic, researcher and lab authors are exempt)
-  - Muted keyword ×0.2
+  - Muted keyword ×0.05 (and the post stays out of the panel)
   - A language you don't reply in ×0.3 (a new install starts with your browser's languages; empty allows all)
   - Heated or ratio'd thread ×0.75
 

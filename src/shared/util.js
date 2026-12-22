@@ -54,6 +54,9 @@
     return Math.round(h / 24) + 'd';
   }
 
+  /** "3h ago", and "just now" for the first minute. */
+  const fmtAgo = (min) => (min < 1 ? 'just now' : `${fmtAge(min)} ago`);
+
   /** "1 view", "2 views", "1.2k views": the word follows the number as it is shown. */
   const countOf = (n, one, many = one + 's') => {
     const shown = fmtNum(n);
@@ -94,6 +97,17 @@
     return out;
   }
 
+  let langNames; // built once: making one is slow
+  /** "Indonesian" for "id" (or X's old code "in"); the code itself when the browser has no name for it. */
+  function langName(code) {
+    try {
+      langNames = langNames || new Intl.DisplayNames(['en'], { type: 'language' });
+      return langNames.of(code) || code;
+    } catch (_) {
+      return code;
+    }
+  }
+
   /** Escape regex metacharacters so `s` matches literally inside a RegExp. */
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -119,26 +133,22 @@
    * Build a case-insensitive keyword matcher. Plain words match on word boundaries (with an optional
    * plural "s"/"es"), except in scripts written without spaces, where they match anywhere; "crypto*"
    * matches any word starting with "crypto"; the words of a phrase may also be joined or hyphenated
-   * ("home baking" finds "home-baking" and "#HomeBaking"); anything with symbols ("$btc", "#ai") is a
-   * substring. Returns fn(text) -> array of matched terms.
+   * ("home baking" finds "home-baking" and "#HomeBaking"); anything with symbols ("$btc", "#ai", "c++")
+   * matches as written, not inside a longer word. Returns fn(text) -> array of matched terms.
    */
   function keywordMatcher(list) {
-    const words = [];
-    const raws = [];
-    for (const k0 of list || []) {
-      const k = foldText(k0).trim();
-      if (!k) continue;
-      if (/^[\p{L}\p{N}_ '-]+\*?$/u.test(k) && /[\p{L}\p{N}]/u.test(k)) words.push(k);
-      else raws.push(k);
-    }
+    const words = (list || []).map((k) => foldText(k).trim()).filter((k) => k && k !== '*');
     let re = null;
     if (words.length) {
       const alts = words.map((w) => {
         const open = w.endsWith('*');
         const stem = open ? w.slice(0, -1) : w;
-        const body = stem.split(/[ -]+/).filter(Boolean).map(escapeRe).join('[ -]*');
-        const tail = UNSPACED_END.test(stem) ? '' : open ? '[\\p{L}\\p{N}_]*' : `(?:s|es)?${WORD_END}`;
-        return (UNSPACED_START.test(w) ? '' : WORD_START) + body + tail;
+        const plain = /^[\p{L}\p{N}_ '-]+$/u.test(stem) && /[\p{L}\p{N}]/u.test(stem);
+        const body = plain ? stem.split(/[ -]+/).filter(Boolean).map(escapeRe).join('[ -]*') : escapeRe(stem);
+        const startsWord = (plain || /^[\p{L}\p{N}_]/u.test(stem)) && !UNSPACED_START.test(stem);
+        const endsWord = (plain || /[\p{L}\p{N}_]$/u.test(stem)) && !UNSPACED_END.test(stem);
+        const tail = open && endsWord ? '[\\p{L}\\p{N}_]*' : endsWord ? `${plain ? '(?:s|es)?' : ''}${WORD_END}` : '';
+        return (startsWord ? WORD_START : '') + body + tail;
       });
       re = new RegExp('(' + alts.join('|') + ')', 'gu');
     }
@@ -151,15 +161,14 @@
         let m;
         while ((m = re.exec(plain))) hits.add(m[1]);
       }
-      for (const r of raws) if (plain.includes(r)) hits.add(r);
       return [...hits];
     };
-    match.size = words.length + raws.length;
+    match.size = words.length;
     return match;
   }
 
   NS.util = {
-    snowflakeTime, clamp, median, mean, fmtNum, countOf, fmtAge, escapeHtml, escapeRe, isPlainObject, normHandle, parseList,
+    snowflakeTime, clamp, median, mean, fmtNum, countOf, fmtAge, fmtAgo, escapeHtml, langName, escapeRe, isPlainObject, normHandle, parseList,
     foldText, keywordMatcher, WORD_START, WORD_END,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.util;

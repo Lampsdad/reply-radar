@@ -229,7 +229,7 @@
       ${windowHtml(m)}
       ${flags ? `<div class="clout-tt-tags">${flags}</div>` : ''}
       <dl class="clout-tt-grid">
-        <dt>Posted</dt><dd>${U.fmtAge(res.ageMin)} ago</dd>
+        <dt>Posted</dt><dd>${U.fmtAgo(res.ageMin)}</dd>
         <dt>Author</dt><dd>@${esc(rec.handle)} · ${author}</dd>
         <dt>Views</dt><dd>${views}</dd>
         <dt>Replies</dt><dd>${U.fmtNum(m.replies)} · ${U.countOf(rec.likes, 'like', 'likes')}</dd>
@@ -558,7 +558,7 @@
             <div class="clout-p-body">
               <div class="clout-p-meta">${avatar}<b>@${esc(t.handle)}</b>${t.followers != null ? `<span>${U.countOf(t.followers, 'follower', 'followers')}</span>` : ''}</div>
               <div class="clout-p-text">${esc(text) || '<i>Media only</i>'}</div>
-              <div class="clout-p-tags">${[`${U.fmtAge(r.ageMin)} ago`, U.countOf(t.replies, 'reply', 'replies'), ...words].map(esc).join(' · ')}</div>
+              <div class="clout-p-tags">${[U.fmtAgo(r.ageMin), U.countOf(t.replies, 'reply', 'replies'), ...words].map(esc).join(' · ')}</div>
             </div>
             <span class="clout-p-side">
               <span class="clout-p-est" title="Estimated views on your reply">~${U.fmtNum(r.est)}<small>${U.fmtNum(r.est) === '1' ? 'view' : 'views'}</small></span>
@@ -619,8 +619,8 @@
       if (this.text) this.text.textContent = msg;
     },
 
-    /** A question in the same box: text plus buttons [{ label, primary, onClick }]. */
-    ask(msg, buttons) {
+    /** A question in the same box: text, perhaps a link { label, url } after it, and buttons [{ label, primary, onClick }]. */
+    ask(msg, buttons, link = null) {
       syncTheme();
       this.hide();
       const el = document.createElement('section');
@@ -628,7 +628,8 @@
       el.className = 'ask';
       el.setAttribute('role', 'dialog');
       el.setAttribute('aria-label', 'Reply Radar');
-      el.innerHTML = `${MARK}<span class="clout-c-text"></span>${buttons.map((b, i) =>
+      el.innerHTML = `${MARK}<span><span class="clout-c-text"></span>${
+        link ? ` <a href="${esc(link.url)}" target="_blank" rel="noopener">${esc(link.label)}</a>` : ''}</span>${buttons.map((b, i) =>
         `<button class="clout-c-btn${b.primary ? ' primary' : ''}" type="button" data-i="${i}">${esc(b.label)}</button>`).join('')}`;
       document.body.appendChild(el);
       this.el = el;
@@ -661,6 +662,7 @@
   const COPY_DONE_MS = 1600;
   const COPY_SLOW_MS = 700; // a copy still running after this says so
   const TOAST_MS = 2600;
+  const HINT_MS = 20000;
   const TOAST_LONG_MS = 6000; // one to act on, or with something the user should know
 
   /** The post's own action bar (Reply, Repost, Like, …). A quoted post inside it has none. */
@@ -719,6 +721,13 @@
     },
   };
 
+  /** Once, when the first badges appear: what the two numbers on them are. */
+  function explainBadges() {
+    toast.show('The number on each post says how worthwhile a reply is, from 0 to 100. Under it: the views your reply can expect. Point at it to see why.', {
+      ms: HINT_MS, action: { label: 'Got it', onClick() {} },
+    });
+  }
+
   let copying = 0; // counts copies, so an older one doesn't announce itself over a newer one
 
   /** What the toast says about a finished copy, including what the picture lacks. */
@@ -773,6 +782,6 @@
   // tooltip is exported for tests/harness.html, which uses it to pin a badge's details.
   NS.ui = {
     decorate, undecorate, removeAll, flash, panel, tooltip, catchup, installTooltipHandlers, setHandlers,
-    addCopyButton, removeCopyButtons, installCopyHandlers, watchTheme, dropTheme,
+    addCopyButton, removeCopyButtons, installCopyHandlers, watchTheme, dropTheme, explainBadges,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -64,10 +64,10 @@
     welcome.innerHTML = importing ? `<h2 class="block-title">Importing your history</h2>
       <p class="muted">${n.join(' and ')} so far. Keep the X tab that is scrolling in front until its box says Done.</p>`
       : `<h2 class="block-title">Welcome to Reply Radar</h2>
-      <p class="muted">Reply Radar reads the posts, profiles and notifications X shows you, and logs your replies and posts and what it learns from the posts you scroll past. All of that stays in this browser.</p>
+      <p class="muted">Reply Radar reads the posts, profiles and notifications X shows you, and logs your replies and posts and what it learns from the posts you scroll past. All of that stays in this browser. <a href="${esc(Settings.PRIVACY_URL)}" target="_blank" rel="noopener">Privacy policy</a></p>
       <p class="muted">Start by importing the last 6 months: it opens X and scrolls your Replies and Posts tabs for you, which takes a few minutes. Either choice turns Reply Radar on.</p>
       <div class="welcome-actions"><a class="btn small primary" href="${esc(Settings.importUrl())}" data-keyed="import" target="_blank" rel="noopener">Import from X</a>
-        <button type="button" class="btn small" id="welcome-skip">Skip for now</button></div>`;
+        <button type="button" class="btn small" id="welcome-skip">Start without importing</button></div>`;
     document.querySelector('header').after(welcome);
     $('#welcome-skip')?.addEventListener('click', async () => {
       await ext.storage.local.set({ onboarding: { done: true, how: 'skipped', at: Date.now() } });

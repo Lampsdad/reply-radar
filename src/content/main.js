@@ -51,6 +51,7 @@
   const CATCHUP_STEP_MS = 1800; // one scroll per step, about the pace of reading
   const CATCHUP_IDLE_STEPS = 8; // steps in a row without a new post of yours: X has nothing older
   const CATCHUP_MAX_MS = 20 * 60 * 1000;
+  const HINT_WITHIN_MS = 7 * 864e5; // after setup, what the badges mean is explained once
   const IMPORT_BEAT_MS = 30 * 1000; // how often a first import says it is still running
   const BG_SAMPLE_RATE = 15; // 1 in 15 newly seen posts is a background example for the interest model
 
@@ -829,6 +830,7 @@
     if (Dom.overlayOpen(document, location.pathname) !== overlay) updatePanel();
     const c = ctx();
     const shown = state.shown.size;
+    let scored = false;
     for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
       if (state.settings.showCopyButton) UI.addCopyButton(article);
       const ident = Dom.tweetIdentity(article);
@@ -843,8 +845,20 @@
       const res = Scoring.scoreTweet(rec, c);
       if (!res.excluded) res.quoteHistory = NS.reach.estimateQuote(state.models.quote, rec, c.now);
       UI.decorate(article, rec, res, state.settings);
+      scored = scored || !res.excluded;
     }
+    if (scored) explainOnce();
     if (state.shown.size > shown) schedulePanel(); // its list ranks what has been on screen
+  }
+
+  /** New installs only, and once: what the numbers on the posts are. */
+  function explainOnce() {
+    const o = state.onboarding;
+    if (!o || !o.done || o.explained || Date.now() - o.at > HINT_WITHIN_MS) return;
+    if (!state.settings.showBadges || document.hidden || UI.catchup.el) return;
+    state.onboarding = { ...o, explained: true };
+    storageSet({ onboarding: state.onboarding });
+    UI.explainBadges();
   }
 
   /** Best posts seen so far, plus one "wildcard" from territory the model knows little about. */
@@ -855,7 +869,7 @@
       // X sends more posts than it shows (whole conversations, the next page): rank what you could have seen.
       if (!state.shown.has(t.id) || state.replied.has(t.id)) continue;
       const r = Scoring.scoreTweet(t, c);
-      if (!r.excluded) scored.push({ t, r });
+      if (!r.excluded && !r.muted) scored.push({ t, r });
     }
     // Small accounts saturate at 100 often; break ties by the value-weighted estimate the score is built from.
     const value = (r) => r.est * ((r.model && r.model.valueMult) || 1);
@@ -1107,16 +1121,27 @@
     takeIn();
   }
 
+  // The tab is closed, reloaded or sent elsewhere in the middle of the first import: say so at once, so the
+  // welcome page doesn't go on asking to wait for it.
+  function importLeft() {
+    if (!catchup.active || !holdUi()) return;
+    beatAt = 0;
+    state.onboarding = { done: false, how: 'importing', at: 0 };
+    storageSet({ onboarding: state.onboarding });
+  }
+
   let welcomed = false; // once per page; not over an import you started, or while another tab imports
+  let welcomeOpen = false; // its box is on screen
   function welcome() {
     if (welcomed || (hashRequest && hashRequest.trusted) || Settings.importing(state.onboarding)) return;
     welcomed = true;
+    welcomeOpen = true;
     UI.catchup.ask('Welcome to Reply Radar. It reads the posts, profiles and notifications X shows you, and logs your replies and posts and ' +
       'what it learns from the posts you scroll past. All of that stays in this browser. Start by importing the last 6 months? ' +
       'That scrolls your Replies and Posts tabs for you and takes a few minutes. Either choice turns Reply Radar on.', [
       { label: 'Import', primary: true, onClick: () => runImport(Settings.IMPORT_DAYS) },
-      { label: 'Skip for now', onClick: () => finishOnboarding('skipped') },
-    ]);
+      { label: 'Start without importing', onClick: () => finishOnboarding('skipped') },
+    ], { label: 'Privacy policy', url: Settings.PRIVACY_URL });
   }
 
   // An import or catch-up link Reply Radar didn't open itself (no valid one-time key): ask first.
@@ -1133,6 +1158,7 @@
   let importRun = 0; // counts imports, so a stopped one can tell
   async function runImport(days) {
     const run = ++importRun;
+    welcomeOpen = false;
     const stopped = () => run !== importRun;
     UI.catchup.show(() => {
       importRun++;
@@ -1147,6 +1173,7 @@
       if (stopped()) return;
     }
     if (!handle) {
+      if (holdUi()) storageSet({ onboarding: { done: false, how: 'login', at: Date.now() } }); // the welcome page says so too
       UI.catchup.finish('Log in to X in this tab, then use Import from X again.');
       return;
     }
@@ -1269,6 +1296,7 @@
         setInterval(refit, REFIT_INTERVAL_MS),
       );
       // A background tab skips the panel, so bring it up to date (or say the extension was updated) on return.
+      window.addEventListener('pagehide', importLeft);
       document.addEventListener('visibilitychange', () => {
         if (document.hidden || !checkAlive()) return;
         scheduleRender();
@@ -1312,9 +1340,15 @@
     }
     if (changes.onboarding) {
       state.onboarding = changes.onboarding.newValue || null;
+      scheduleRender();
       if (agreed()) {
         if (!holdUi()) adoptHandle();
         takeIn();
+      }
+      if (welcomeOpen && Settings.importing(state.onboarding)) { // another tab took it from here
+        welcomeOpen = false;
+        welcomed = false; // ask again if that one is given up
+        UI.catchup.hide();
       }
       if (held && !holdUi()) { // imported or skipped in another tab or on the insights page
         if (!catchup.active && !catchup.hop) UI.catchup.hide();

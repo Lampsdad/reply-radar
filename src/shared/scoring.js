@@ -24,7 +24,8 @@
   const NEUTRAL_LANGS = new Set(['zxx', 'und', 'qme', 'qht', 'qam', 'qct', 'qst', 'art']);
   // X still tags some languages with their old codes; a browser or a user writes the new ones.
   const LANG_ALIAS = { in: 'id', iw: 'he', ji: 'yi', nb: 'no', fil: 'tl' };
-  const INVITE_RE = /[?？؟]|\b(thoughts|agree|disagree|who else|what do you|what['’]s your|what is your|how do you|which one|would you|unpopular opinion|hot take|change my mind|recommend|tell me|reply with|drop your)\b/i;
+  // A question mark, or words that ask for an answer without one ("I agree with this" and "tell me about it" don't).
+  const INVITE_RE = /[?？؟]|\b(any thoughts|your thoughts|thoughts\W*$|agree or disagree|who else|what do you|what['’]s your|what is your|how do you|which one|would you|unpopular opinion|hot take|change my mind|recommend me|tell me (?:your|what|which|who|how|why|when|where|one)|reply with|drop your)(?!\w)/i;
   const URL_RE = /https?:\/\/\S+/g;
   const TOPIC_LABELS = { ai: 'AI/ML', academic: 'Academic', 'ai+academic': 'AI research' };
   // Who you reply to matters for an academic/AI career, even on an off-topic post.
@@ -233,9 +234,10 @@
     }
     if (r.favorite) valueMods.push(['Favorite author', 1.4]);
     const muted = M.muted.size ? M.muted(plain) : [];
-    if (muted.length) valueMods.push([`Muted keyword: ${muted[0]}`, 0.2]);
+    r.muted = !!muted.length; // the panel leaves these out
+    if (muted.length) valueMods.push([`Muted keyword: ${muted[0]}`, 0.05]);
     if (t.lang && M.langs.size && !M.langs.has(t.lang) && !M.langs.has(LANG_ALIAS[t.lang]) && !NEUTRAL_LANGS.has(t.lang)) {
-      valueMods.push([`Language: ${t.lang}`, 0.3]);
+      valueMods.push([`Written in ${U.langName(t.lang)}`, 0.3]);
     }
     if (t.youFollow) valueMods.push(['You follow them', 1.1]);
     if (t.likes >= 20 && replies > 1.5 * t.likes) valueMods.push(["Heated or ratio'd thread", 0.75]);
@@ -303,7 +305,7 @@
       r.flags.push({ id: 'researcher', label: author.tier === 'lab' ? `Author is at ${author.label}` : 'Author is a researcher / academic' });
     }
     if (r.feedback > 0) r.flags.push({ id: 'liked', label: 'You marked this as your kind of post' });
-    if (tier.id === 'hot' && ageMin < 60 && !r.replied) r.flags.push({ id: 'now', label: 'Reply now while it is fresh' });
+    if (tier.id === 'hot' && ageMin < 60 && !r.replied && !r.muted) r.flags.push({ id: 'now', label: 'Reply now while it is fresh' });
     if (ageMin < 15) r.flags.push({ id: 'new', label: 'Posted under 15 minutes ago' });
     if (replies <= 2 && ageMin < 90 && V > 0) r.flags.push({ id: 'first', label: 'Almost no replies yet' });
     if (proj.prior && snapAge <= 240 && V >= 1000 && proj.velocityTotal > 3 * proj.prior) {

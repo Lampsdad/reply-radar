@@ -139,7 +139,10 @@ test('niche keywords boost matches; strict mode buries the rest', () => {
 });
 
 test('muted keywords and foreign languages are penalised', () => {
-  assert.ok(score({ text: 'Huge GIVEAWAY today' }).score < score({ text: 'Huge news today' }).score);
+  const big = { followers: 5e6, views: 4e5, createdAt: NOW - 20 * 60000 };
+  const muted = score({ ...big, text: 'Huge GIVEAWAY today' });
+  assert.ok(muted.score < score({ ...big, text: 'Huge news today' }).score);
+  assert.ok(muted.muted && !muted.flags.some((f) => f.id === 'now'));
   const en = ctx({}, { languages: ['en'] });
   assert.ok(score({ lang: 'ja' }, en).score < score({ lang: 'en' }, en).score);
   assert.equal(score({ lang: 'zxx' }, en).score, score({ lang: 'en' }, en).score);
@@ -331,8 +334,8 @@ test('adding a matching niche keyword never weakens an existing topic boost', ()
 
 test('"invites replies" needs a question or a prompt, in any script', () => {
   const invites = (text) => scoring.scoreTweet(post({ text }), ctx()).snapshot.x.invites;
-  for (const s of ['Which one would you pick', 'これは何ですか？', 'ما رأيك؟', 'What’s your setup', 'Thoughts']) assert.equal(invites(s), 1, s);
-  for (const s of ['We shipped it today, which is why I am tired', 'A plain statement']) assert.equal(invites(s), 0, s);
+  for (const s of ['Which one would you pick', 'これは何ですか？', 'ما رأيك؟', 'What’s your setup', 'Thoughts', 'Tell me your best one', 'Agree or disagree']) assert.equal(invites(s), 1, s);
+  for (const s of ['We shipped it today, which is why I am tired', 'A plain statement', 'I agree with this.', 'I highly recommend this book', 'Tell me about it, what a week', 'My thoughts on this are mixed']) assert.equal(invites(s), 0, s);
 });
 
 test('a result says whether the author is a favorite or ignored', () => {

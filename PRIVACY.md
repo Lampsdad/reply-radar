@@ -2,7 +2,7 @@
 
 _Last updated: December 21, 2026_
 
-Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics. The welcome screen says what it reads and keeps, and nothing is read or stored until you answer it.
+Reply Radar is a browser extension that runs entirely on your computer. It has no server, no account and no analytics. The welcome screen says what it reads and keeps, and nothing is stored or used until you answer it. (Until then, a few of the responses X sent to the open page wait in that tab's memory, so the posts on screen can be scored once you agree. They go away with the tab if you don't.)
 
 ## What it reads
 
@@ -14,13 +14,16 @@ Two things load files from X's own servers, as the page itself does: **Copy as i
 
 Everything below stays in your browser's local extension storage (`storage.local`) on your computer:
 
-- your settings, and the handle, name, profile picture address, follower count and Premium status of your own account;
+- your settings, and the handle, account number, name, profile picture address, follower count and Premium status of your own account;
 - your follower count over time (at most one reading every 2 hours), to estimate how reply views turn into followers;
-- a log of your replies and of your original and quote posts, with their view counts and the score each reply had when you made it;
-- statistics about posts and authors you scrolled past, used to learn view curves, reply visibility, your interests and reply targets;
-- your *More like this* / *Not for me* ratings.
+- a log of your replies and of your original and quote posts: their text, their view, like, reply and repost counts, and the score each reply had when you made it. With it go the handle and size of the account you replied to or quoted, whether that account answered or liked your reply, and the handles of people who replied to your posts;
+- statistics about posts you scrolled past, used to learn view curves and reply visibility: post numbers, ages, view and reply counts and the author's follower count, but not the text;
+- statistics about their authors, used for reply targets: handle, name, follower count, how many of their posts you saw and how many were on your topic, the hours they post, whether they answer people who reply, and whether their profile says they work in AI or research;
+- your interests: how often words and authors occur in the posts you replied to, rated or scrolled past;
+- your *More like this* / *Not for me* ratings, with the author and the words of the rated post;
+- a few technical notes: whether setup is done, a one-time key for the import link, and which tab saved last.
 
-If you use more than one account, each entry also notes which of them made it, so their numbers stay apart.
+If you use more than one account, each entry also notes which of them made it, so their numbers stay apart, and your settings list the accounts you chose not to log.
 
 You can see what it has learned on the insights page, export all of it as a JSON file (**Settings → Data → Export backup**), and delete it: **Settings → Delete or reset** clears parts of it or everything, and removing the extension removes all of it.
 

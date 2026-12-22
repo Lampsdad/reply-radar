@@ -69,16 +69,16 @@ Images: `assets/store/` has five 1280×800 screenshots, numbered in the order to
 - *Personally identifiable information*: the X handle and name of the user's own account.
 - *Personal communications*: no (private messages are never read).
 - *Web history*: no.
-- *User activity*: no (no clicks, keystrokes or mouse movements are recorded; ratings such as **Not for me** are settings the user makes, and the X responses it reads count as website content).
+- *User activity*: yes, to be on the safe side. No clicks, keystrokes or mouse movements are recorded, but it reads the responses X's page receives (Chrome's own example is "network monitoring") and logs the replies and posts the user makes.
 - *Website content*: yes, the posts, profiles and notifications X shows.
 
 Then certify all three statements: data is not sold or transferred, not used for anything unrelated to the single purpose, and not used for creditworthiness or lending.
 
-**Where the user is told:** the welcome screen (and the matching prompts on X and in the popup) says what is read and kept before anything is, and links the privacy policy.
+**Where the user is told:** the welcome screen (and the matching prompts on X and in the popup) says what is read and kept before anything is, and links the privacy policy. Nothing is stored or scored until the user picks **Import from X** or **Start without importing**. The privacy link opens PRIVACY.md on `main`, so merge changes to it before submitting.
 
-**Notes for the reviewer:**
+**Notes for the reviewer** (reviewers without an X account see no badges, so add a test login under *Test instructions*, or a link to a short screen recording):
 
-> Reply Radar works on x.com and needs a logged-in X account to show most of its features. After installing, choose "Skip for now" on the welcome page, open x.com/home and scroll: each post gets a score badge under its avatar, and the panel at the bottom right ranks the best ones. "Import from X" scrolls your own profile to read how your past replies did; it only scrolls. The extension makes no requests to any server of ours. The code is plain, unminified JavaScript with no build step.
+> Reply Radar works on x.com and needs a logged-in X account to show most of its features. After installing, choose "Start without importing" on the welcome page, open x.com/home and scroll: each post gets a score badge under its avatar, and the panel at the bottom right ranks the best ones. "Import from X" scrolls your own profile to read how your past replies did; it only scrolls. The extension makes no requests to any server of ours. The code is plain, unminified JavaScript with no build step.
 
 ## addons.mozilla.org
 

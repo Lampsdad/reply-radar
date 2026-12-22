@@ -203,12 +203,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ---- first run: the welcome screen covers the page until you import or skip ---- */
 .welcome { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.82); }
-.welcome-card { width: min(560px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 28px; border-radius: var(--radius-card); background: var(--surface); }
+.welcome-card { width: min(560px, 100%); scrollbar-width: thin; max-height: calc(100vh - 48px); overflow-y: auto; padding: 28px; border-radius: var(--radius-card); background: var(--surface); }
 .welcome-card h1 { margin-bottom: 10px; font-size: var(--fs-title); line-height: 28px; }
 .welcome-card p { color: var(--muted); }
 .welcome-card p b { color: var(--text); font-weight: 500; }
 /* the choice stays in view on a short window; the card scrolls behind it */
-.welcome-actions { position: sticky; bottom: -28px; display: flex; flex-wrap: wrap; gap: 10px; margin: 6px -28px -28px; padding: 14px 28px 28px; background: var(--surface); }
+.welcome-actions { position: sticky; bottom: -28px; display: flex; flex-wrap: wrap; gap: 10px; margin: 6px -28px -28px; padding: 14px 28px 28px; border-top: 1px solid var(--rule); background: var(--surface); }
+.welcome-actions p { flex-basis: 100%; margin: 0; }
+.welcome-actions #welcome-status { color: var(--text); }
 .welcome-step { margin: 22px 0 10px; color: var(--text); font-size: var(--fs-section); font-weight: 600; line-height: 22px; }
 .welcome-setup { margin-bottom: 4px; }
 .welcome-setup .switch-row { gap: 12px; }
