@@ -1,6 +1,6 @@
-// Runs once per browser start (and on install). Its only job: on a fresh install,
-// open the insights page on its welcome screen, which asks what you post about and
-// offers to import your history from X before anything else (see options.js, welcome).
+// Runs once per browser start (and on install). On a fresh install it opens the insights
+// page on its welcome screen, which asks what you post about and offers to import your history
+// from X before anything else (see options.js, welcome).
 // Firefox's browser namespace provides promises; older Chromium uses chrome.
 const ext = globalThis.browser ?? globalThis.chrome;
 
@@ -15,7 +15,15 @@ function browserLanguages() {
   return out.length ? out.slice(0, 2) : ['en'];
 }
 
+// An update ends every script it had running in X tabs, so a first import that was under way has stopped:
+// mark it as cut off (see main.js, importLeft) for the insights page to say so.
+async function importCutOff() {
+  const { onboarding: o } = await ext.storage.local.get('onboarding');
+  if (o && !o.done && o.how === 'importing') await ext.storage.local.set({ onboarding: { ...o, at: 0 } });
+}
+
 ext.runtime.onInstalled.addListener(async ({ reason }) => {
+  if (reason === 'update') await importCutOff();
   if (reason !== 'install') return;
   try {
     const { settings } = await ext.storage.local.get('settings');

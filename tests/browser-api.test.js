@@ -104,3 +104,26 @@ for (const namespace of ['chrome', 'browser']) {
     assert.deepEqual([db.onboarding.done, db.onboarding.how], [true, 'skipped']);
   });
 }
+
+test('an update marks a first import that was running as cut off, and leaves finished setups alone', async () => {
+  const run = async (reason, onboarding) => {
+    const db = { onboarding };
+    let installed;
+    const opened = [];
+    const c = vm.createContext({ navigator: { languages: ['de-DE', 'en'] }, chrome: {
+      storage: { local: { async get() { return structuredClone(db); }, async set(v) { Object.assign(db, structuredClone(v)); } } },
+      runtime: { getURL: (f) => f, onInstalled: { addListener(fn) { installed = fn; } } },
+      tabs: { create({ url }) { opened.push(url); } },
+    } });
+    vm.runInContext(read('src/background.js'), c);
+    await installed({ reason });
+    return { db, opened };
+  };
+  const cut = await run('update', { done: false, how: 'importing', at: 5 });
+  assert.deepEqual(cut.db.onboarding, { done: false, how: 'importing', at: 0 });
+  assert.deepEqual(cut.opened, []);
+  const done = { done: true, how: 'imported', at: 5 };
+  assert.deepEqual((await run('update', done)).db, { onboarding: done });
+  const fresh = await run('install');
+  assert.deepEqual([fresh.db.settings, fresh.opened.length], [{ languages: ['de', 'en'] }, 1]);
+});

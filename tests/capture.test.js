@@ -33,12 +33,12 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const db = { settings: { myHandle: 'DemoUser', ...settings }, linkKey: { k: LINK_KEY, at: base }, ...(profile && { profile }), ...(onboarding && { onboarding }) };
   const RealDate = Date;
   class FakeDate extends RealDate { static now() { return now; } }
-  const c = vm.createContext({ console, Date: FakeDate, setInterval() {}, crypto: globalThis.crypto,
+  const c = vm.createContext({ console, Date: FakeDate, setInterval() {}, clearInterval() {}, crypto: globalThis.crypto,
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
-    location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} },
+    location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} disconnect() {} },
     history: { state: null, replaceState(_s, _t, url) { catchupUi.url = url; } },
     window: { scrollTo() { catchupUi.scrolls++; }, stop() { catchupUi.stoppedMoving++; }, addEventListener(name, fn) { listeners[name] = fn; } },
-    document: { body: {}, documentElement: { scrollHeight: 5000 }, hidden: false,
+    document: { body: {}, documentElement: { scrollHeight: 5000 }, hidden: false, getElementById: () => null,
       addEventListener(n, fn) { listeners[n] = fn; }, dispatchEvent() {},
       querySelectorAll(sel) { return sel.startsWith('article') ? page.articles : []; } },
     CustomEvent: class {}, [namespace]: { runtime: { id: 'test' }, storage: {
@@ -92,6 +92,8 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
     nodesAdded() { onNodes([{ addedNodes: [{ nodeType: 1, classList: { contains: () => false }, closest: () => null }], removedNodes: [] }]); },
     settle,
     setNow(t) { now = t; },
+    // Chrome: the extension was updated or reloaded, and this tab's copy of it is cut off.
+    orphan() { delete c[namespace].runtime.id; },
     ingest(tweets, op = 'UserTweets') {
       listeners['clout:payload']({ detail: op + '\0' + JSON.stringify(F.timeline(tweets.map((t) => F.entry(t)))) });
     },
@@ -672,6 +674,18 @@ for (const namespace of ['chrome', 'browser']) {
     tab.catchup.asked = null;
     tab.runTimers();
     assert.equal(tab.catchup.asked, null);
+  });
+
+  test('an update during an import stops the reading and says so', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser/with_replies', hash: '#rr-catchup=30' });
+    b.runOnce();
+    const { scrolls } = b.catchup;
+    b.orphan();
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.catchup.scrolls, scrolls);
+    assert.match(b.catchup.asked.msg, /updated or reloaded, so it stopped reading your history/);
+    assert.deepEqual([b.catchup.finished, b.catchup.replaced], [null, null]);
   });
 
   test('a new handle on the same account is followed without asking', async () => {

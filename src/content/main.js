@@ -1015,7 +1015,7 @@
 
   function catchupStep() {
     catchup.timer = 0;
-    if (!catchup.active) return;
+    if (!catchup.active || !checkAlive()) return;
     if (location.pathname !== catchup.path) return stopCatchup('left');
     if (catchup.oldest != null && catchup.oldest <= catchup.until) return stopCatchup('reached');
     if (Date.now() - catchup.startedAt > CATCHUP_MAX_MS) return stopCatchup('time');
@@ -1259,13 +1259,16 @@
     if (timers.orphaned) return false;
     if (alive()) return true;
     timers.orphaned = true;
+    const reading = catchup.active || catchup.hop;
+    catchup.active = catchup.hop = false;
+    clearTimeout(catchup.timer);
     for (const id of timers.intervals) clearInterval(id);
     if (timers.observer) timers.observer.disconnect();
     try {
       UI.removeAll();
       UI.removeCopyButtons();
       document.getElementById('clout-panel')?.remove();
-      UI.catchup.ask('Reply Radar was updated or reloaded. Reload this tab to keep using it.', [
+      UI.catchup.ask(`Reply Radar was updated or reloaded${reading ? ', so it stopped reading your history' : ''}. Reload this tab to keep using it.`, [
         { label: 'Reload', primary: true, onClick: () => location.reload() },
         { label: 'Not now', onClick: () => UI.catchup.hide() },
       ]);
