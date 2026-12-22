@@ -128,7 +128,7 @@ Fresh posts from bigger accounts with few replies score highest; posts whose aud
 
 ## Privacy
 
-- **Read-only.** Reply Radar reads the data X already sends your browser to show your timeline, profile and notifications. It makes no extra requests to X (copying a post as an image re-reads pictures X is already showing), and never posts, likes, follows or messages. The only automation is the optional import, which scrolls your own profile at a reading pace while you watch.
+- **Read-only.** Reply Radar reads the data X already sends your browser to show your timeline, profile and notifications. It makes no extra requests to X (copying a post as an image re-reads the pictures and fonts X is already showing, and the panel shows the authors' profile pictures), and never posts, likes, follows or messages. The only automation is the optional import, which scrolls your own profile at a reading pace while you watch.
 - **Local.** Everything is stored in your browser's extension storage. There's no server, account, analytics or telemetry; nothing is sent anywhere. Firefox's manifest declares that no data is collected. (If you installed the `.xpi` from GitHub, Firefox checks this project's releases for updates; nothing of yours goes with that request.)
 - **Yours.** **Settings → Data → Export backup** saves everything to a JSON file; **Restore a backup** loads it in any supported browser. Browser storage doesn't sync between computers, so use a backup to move your data. **Settings → Delete or reset → Delete everything** starts over as if just installed.
 - **Permissions:** `storage` and `unlimitedStorage` (for the local logs, usually a few MB), and access to `x.com` and `twitter.com` only.

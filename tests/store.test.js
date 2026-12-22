@@ -62,6 +62,18 @@ const inc = (id) => (v) => { v.n += 1; v.ids.push(id); };
 for (const namespace of ['chrome', 'browser']) {
   const test = (name, fn) => nodeTest(`${namespace}: ${name}`, fn);
 
+  test('deleting everything drops unsaved edits, also of a dataset that had nothing stored', async () => {
+    const b = makeBrowser(namespace);
+    const tab = openTab(b);
+    await tab.load();
+    tab.mutate('counts', inc('a1'));
+    tab.forget(); // no change event names 'counts': it wasn't stored yet
+    assert.deepEqual(tab.data.counts, { n: 0, ids: [] });
+    await tab.flush();
+    await wait(20);
+    assert.equal(b.db.counts, undefined);
+  });
+
   test('one tab: overlapping flushes keep every edit', async () => {
     const b = makeBrowser(namespace);
     const tab = openTab(b);
