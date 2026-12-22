@@ -23,6 +23,19 @@
   // before the extension was reloaded can hold the lock for good.
   const LOCK_WAIT_MS = 10000;
 
+  // A page kept in the back/forward cache is frozen: a lock it holds or is waiting for would block every other
+  // tab until LOCK_WAIT_MS runs out. So it lets go when it is put there, and asks for none until it is back.
+  let cached = false;
+  let letGo = () => {};
+  if (typeof addEventListener === 'function') {
+    addEventListener('pagehide', (e) => {
+      if (!e.persisted) return;
+      cached = true;
+      letGo();
+    });
+    addEventListener('pageshow', () => { cached = false; });
+  }
+
   /**
    * Run fn (async) holding the cross-tab lock, settling with its result.
    * - Without the Web Locks API, fn runs unlocked: only the per-tab chain serialises flushes.
@@ -37,7 +50,7 @@
    */
   function lockedRun(fn) {
     const locks = globalThis.navigator && globalThis.navigator.locks;
-    if (!locks || typeof locks.request !== 'function') return fn();
+    if (cached || !locks || typeof locks.request !== 'function') return fn();
     const page = typeof exportFunction === 'function' && typeof window !== 'undefined' && window.wrappedJSObject;
     return new Promise((resolve, reject) => {
       let started = false;
@@ -51,7 +64,7 @@
         return done;
       };
       const held = () => {
-        const done = start() || Promise.resolve();
+        const done = Promise.race([start() || Promise.resolve(), new Promise((r) => { letGo = r; })]);
         if (!page) return done;
         // eslint-disable-next-line no-undef
         return new page.Promise(exportFunction((settle) => { done.then(() => settle(), () => settle()); }, page));
