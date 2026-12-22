@@ -18,7 +18,7 @@
     default: ' <span class="bad">(assumed: open X once to detect it)</span>',
   }[me.followersSource] || '';
   // Before setup (or with no handle yet) the follower count is only a placeholder, so it stays out.
-  const onboarding = Settings.onboardingPending(data.onboarding, data);
+  const onboarding = Settings.onboardingPending(stored.onboarding, stored); // whichever account is in use
   const importing = onboarding && Settings.importing(data.onboarding);
   $('#who').innerHTML = !S.myHandle ? (onboarding ? '' : 'No account set yet')
     : onboarding ? `@${esc(S.myHandle)}`

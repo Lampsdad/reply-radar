@@ -64,10 +64,15 @@
   // The languages X tags posts with. People also write a language's name, in English or in the language itself.
   const LANG_CODES = ('am ar bg bn bo ca cs cy da de dv el en es et eu fa fi fr gu he hi ht hu hy id is it ja ka km kn ko ' +
     'lo lt lv ml mr my ne nl no or pa pl ps pt ro ru sd si sk sl sr sv ta te th tl tr ug uk ur vi zh').split(' ');
+  // Codes a browser or a person may use for a language X tags with another one.
+  const LANG_ALIAS = { fil: 'tl', nb: 'no', nn: 'no', iw: 'he', in: 'id' };
   let langNames = null; // lower-case name -> code, built the first time a name is typed
   function langCode(item) {
     const s = item.trim().toLowerCase();
-    if (/^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/.test(s)) return s.split(/[-_]/)[0];
+    if (/^[a-z]{2,3}(?:[-_][a-z0-9]+)*$/.test(s)) {
+      const code = s.split(/[-_]/)[0];
+      return LANG_ALIAS[code] || code;
+    }
     if (!langNames) {
       langNames = new Map([['mandarin', 'zh'], ['cantonese', 'zh'], ['farsi', 'fa'], ['filipino', 'tl'], ['tagalog', 'tl']]);
       for (const code of LANG_CODES) {

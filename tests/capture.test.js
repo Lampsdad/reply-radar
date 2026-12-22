@@ -59,7 +59,8 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   c.Clout.store = { WRITER_KEY: '__rrWriter', createStore({ defaults }) {
     const data = {};
     store = { data, async load() { Object.assign(data, structuredClone({ ...defaults, ...initial })); },
-      mutate(k, fn) { fn(data[k]); }, flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, applyChanges() {},
+      mutate(k, fn) { fn(data[k]); }, flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, 
+      applyChanges(ch) { for (const k of Object.keys(ch)) if (k in defaults) data[k] = structuredClone(ch[k].newValue ?? defaults[k]); },
       forget() { Object.assign(data, structuredClone(defaults)); } };
     return store;
   } };
@@ -435,11 +436,13 @@ for (const namespace of ['chrome', 'browser']) {
       await b.settle();
       assert.deepEqual(b.writes, []);
       for (const key of ['replyLog', 'postLog', 'authorStats', 'curveTracks', 'threadObs']) assert.equal(Object.keys(b.data[key]).length, 0, key);
+      b.setNow(base + 26 * 3600e3); // answered the next day: the counts are still from now
       if (elsewhere) b.changed({ onboarding: { newValue: { done: true, how: 'skipped', at: base } } });
       else b.catchup.asked.buttons[1].onClick();
       b.runTimers();
       await b.settle();
       assert.equal(Object.keys(b.data.replyLog).join(), mine.rest_id);
+      assert.equal(b.data.replyLog[mine.rest_id].metrics.observedAt, base);
       assert.equal(Object.keys(b.data.authorStats).join(), 'writer');
     }
   });
@@ -723,6 +726,39 @@ for (const namespace of ['chrome', 'browser']) {
     await b.settle();
     assert.equal(b.catchup.asked, null);
     assert.deepEqual([b.db.settings.myHandle, b.db.profile.handleL, b.db.profile.id], ['DemoRenamed', 'demorenamed', '1']);
+  });
+
+  test('a page that still names the old handle does not change it back', async () => {
+    const profile = { handleL: 'demouser', handle: 'DemoUser', id: '1', followers: 800 };
+    const viewer = { id: '1', handle: 'DemoUser', name: 'Demo', avatar: null, followers: 800, verified: false, hasVerification: true };
+    const b = await browser({ replyLog: { 5: { id: '5', by: '1', createdAt: base } }, profile }, { account: 'DemoUser', viewer });
+    b.runTimers();
+    await b.settle();
+    const writes = b.writes.length;
+    // A newer tab saw the new handle: first the setting arrives, then the profile.
+    b.changed({ settings: { newValue: { ...b.db.settings, myHandle: 'DemoRenamed' } } });
+    b.runOnce();
+    b.changed({ profile: { newValue: { ...profile, handleL: 'demorenamed', handle: 'DemoRenamed' } } });
+    for (let i = 0; i < 3; i++) { b.nodesAdded(); b.runTimers(); await b.settle(); }
+    assert.ok(!b.writes.slice(writes).some((w) => w.settings));
+    b.catchup.asked = null;
+    b.runTimers();
+    assert.equal(b.catchup.asked, null, 'and it is no other account to ask about');
+  });
+
+  test('a backup from before accounts were told apart belongs to the account restored with it', async () => {
+    const viewer = { id: '77', handle: 'Second_Acct', name: 'B', avatar: null, followers: 12, verified: false, hasVerification: true };
+    const b = await makeBrowser({ onboarding: null }, namespace, { account: 'Second_Acct', viewer, settings: { myHandle: '' } });
+    const replyLog = { 5: { id: '5', createdAt: base - 864e5, parentId: '4' } };
+    b.changed({ settings: { newValue: { myHandle: 'DemoUser' } }, profile: { newValue: { handleL: 'demouser', handle: 'DemoUser', id: '1' } },
+      replyLog: { newValue: replyLog }, onboarding: { newValue: { done: true, how: 'restored', at: base } } });
+    b.runTimers();
+    await b.settle();
+    assert.match(b.catchup.asked.msg, /logged in to X as @Second_Acct/);
+    b.catchup.asked.buttons[0].onClick();
+    b.runTimers();
+    await b.settle();
+    assert.equal(b.data.replyLog[5].by, '1');
   });
 
   test('Favorite and Ignore switch off again, and an author is on one list only', async () => {

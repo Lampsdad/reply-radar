@@ -13,7 +13,7 @@
 
   const MAX_CACHE = 2500;
   const MAX_AUTHORS = 3000;
-  const MAX_MY_POSTS = 1500;
+  const MAX_MY_POSTS = 1500; // per account
   const MAX_POST_SAMPLES = 12;
   const MAX_REPLIERS = 100;
   const MAX_FEEDBACK = 2000;
@@ -23,7 +23,7 @@
   const MAX_POS_IDS = 3000; // replies already counted as "posts like this", across tabs and sessions
   // Settings that change what the learned models are; other settings only need a repaint.
   const MODEL_SETTINGS = ['useLearning', 'useRelevance', 'lifespanMin', 'replyShare', 'competitionK', 'competitionExp', 'premiumCompetitionFactor', 'myHandle', 'nicheKeywords', 'topicFocus', 'myFollowersOverride'];
-  const MAX_FOLLOWER_POINTS = 5000;
+  const MAX_FOLLOWER_POINTS = 5000; // per account
   const RENDER_DEBOUNCE_MS = 200;
   const RESCORE_INTERVAL_MS = 30 * 1000;
   const PANEL_INTERVAL_MS = 15 * 1000;
@@ -160,10 +160,11 @@
 
   document.addEventListener('clout:payload', (e) => {
     if (typeof e.detail !== 'string' || !checkAlive()) return;
-    if (state.ready && agreed()) return ingest(e.detail);
+    const now = Date.now();
+    if (state.ready && agreed()) return ingest(e.detail, now);
     // A page makes dozens of requests as it opens; before the prompt is answered only posts are worth holding.
     if (state.ready && !e.detail.includes('"full_text"')) return;
-    state.pending.push(e.detail);
+    state.pending.push([e.detail, now]); // its counts are from now, however long the prompt stays open
     if (state.pending.length > (state.ready ? MAX_WAITING : MAX_PENDING)) state.pending.shift();
   });
   const announce = () => document.dispatchEvent(new CustomEvent('clout:content-ready'));
@@ -172,8 +173,8 @@
 
   // ------------------------------------------------- captured API payloads --
 
-  /** One captured response, as sent by src/inject/hook.js: operation name + NUL + raw JSON text. */
-  function ingest(detail) {
+  /** One captured response, as sent by src/inject/hook.js at `now`: operation name + NUL + raw JSON text. */
+  function ingest(detail, now) {
     const sep = detail.indexOf('\u0000');
     if (sep <= 0) return;
     const op = detail.slice(0, sep);
@@ -186,9 +187,8 @@
     try {
       if (op.startsWith('Notifications')) handleNotifications(json);
       const out = Parser.extract(json);
-      for (const u of out.users) noteUser(u);
+      for (const u of out.users) noteUser(u, now);
       if (!out.tweets.length) return;
-      const now = Date.now();
       const batch = new Map();
       // Each post's cached copy from before this response. A reply's snapshot needs
       // its parent as it was before you replied; this response may carry a later copy.
@@ -231,21 +231,21 @@
   }
 
   /** Keep a follower history for attribution (readings at least FOLLOWER_LOG_GAP_MS apart). */
-  function logFollowers(n, id = null) {
-    const now = Date.now();
+  function logFollowers(n, id = null, now = Date.now()) {
+    const ours = (p) => !id || !p[2] || p[2] === id;
     const due = (log) => {
-      const last = log.findLast((p) => !id || !p[2] || p[2] === id);
+      const last = log.findLast(ours);
       return !last || now - last[0] >= FOLLOWER_LOG_GAP_MS;
     };
     if (!due(D.followerLog)) return;
     store.mutate('followerLog', (log) => {
       if (due(log)) log.push(id ? [now, n, id] : [now, n]);
-      if (log.length > MAX_FOLLOWER_POINTS) log.splice(0, log.length - MAX_FOLLOWER_POINTS);
+      if (log.length > MAX_FOLLOWER_POINTS && log.filter(ours).length > MAX_FOLLOWER_POINTS) log.splice(log.findIndex(ours), 1);
     });
   }
 
   /** Auto-detect your follower count and Premium status; keep a follower history. */
-  function noteUser(u) {
+  function noteUser(u, now = Date.now()) {
     const handleL = state.settings.myHandle.toLowerCase();
     if (!handleL || u.handle.toLowerCase() !== handleL) return;
     const p = state.profile || {};
@@ -254,7 +254,7 @@
     const followersFrom = u.followers != null ? 'api' : same ? p.followersFrom : undefined;
     const premium = u.hasVerification ? u.verified : same ? p.premium : u.verified;
     if (u.followers != null) {
-      logFollowers(u.followers, u.id);
+      logFollowers(u.followers, u.id, now);
       state.notedL = handleL;
     }
     const avatar = u.avatar || p.avatar || null;
@@ -696,11 +696,7 @@
       e.samples = e.samples || [];
       if (sample) addPostSample(e.samples, sample);
       log[t.id] = e;
-      const ids = Object.keys(log);
-      if (ids.length > MAX_MY_POSTS) {
-        ids.sort((a, b) => (log[a].createdAt || 0) - (log[b].createdAt || 0));
-        for (const id of ids.slice(0, ids.length - MAX_MY_POSTS)) delete log[id];
-      }
+      Learn.pruneLog(log, MAX_MY_POSTS);
     });
   }
 
@@ -1105,7 +1101,7 @@
   // meanwhile waits in memory (state.pending): the posts on screen count as soon as you do.
   const agreed = () => !holdUi() || Settings.importing(state.onboarding);
   function takeIn() {
-    if (state.ready && agreed()) for (const d of state.pending.splice(0)) ingest(d);
+    if (state.ready && agreed()) for (const [detail, at] of state.pending.splice(0)) ingest(detail, at);
   }
 
   function finishOnboarding(how, { keepBox = false } = {}) {
@@ -1237,6 +1233,13 @@
   // Logged in with another account than the one being logged: nothing would be recorded, so ask once.
   let accountAsked = false;
   let accountOpen = false; // that question is on screen
+  let handleGiven = false; // the handle was changed outside this tab since it opened
+  // What it asked about may have changed elsewhere: ask anew if it still needs an answer.
+  function recheckAccount() {
+    if (!accountOpen) return;
+    accountOpen = accountAsked = false;
+    UI.catchup.hide();
+  }
   function checkAccount() {
     const { myHandle, otherAccounts } = state.settings;
     if (accountAsked || !myHandle || catchup.active || catchup.hop || UI.catchup.el) return;
@@ -1245,7 +1248,8 @@
     if (!here || hereL === myHandle.toLowerCase() || otherAccounts.some((h) => h.toLowerCase() === hereL)) return;
     const v = pageViewer();
     if (v && v.handle.toLowerCase() === hereL && v.id === me().id) { // the same account under a new handle
-      setAccount(here);
+      // Unless another tab or Settings gave the handle: then it is this page that is behind, still naming the old one.
+      if (!handleGiven) setAccount(here);
       return;
     }
     accountAsked = accountOpen = true;
@@ -1353,6 +1357,7 @@
       const { id } = me();
       state.profile = changes.profile.newValue || {};
       if (me().id !== id) {
+        recheckAccount();
         refreshReplied();
         scheduleRefit();
       }
@@ -1365,13 +1370,16 @@
       if (!S.showBadges) UI.removeAll();
       if (!S.showCopyButton) UI.removeCopyButtons();
       if (!S.showBadges && !S.showCopyButton && !S.showPanel) UI.dropTheme();
-      if (accountOpen) { // answered in another tab or in Settings: ask anew if it still needs an answer
-        accountOpen = accountAsked = false;
-        UI.catchup.hide();
+      recheckAccount();
+      if (S.myHandle.toLowerCase() !== handleL) {
+        handleGiven = true;
+        accountChanged();
       }
-      if (S.myHandle.toLowerCase() !== handleL) accountChanged();
       else if (modelSignature(S) !== before) scheduleRefit(500);
     }
+    // A restored backup may be from before entries named their account: they are the restored account's, not
+    // that of the next one you switch to.
+    if (!changes[NS.store.WRITER_KEY] && (changes.replyLog || changes.postLog || changes.followerLog)) tagEntries();
     if (changes.onboarding) {
       state.onboarding = changes.onboarding.newValue || null;
       scheduleRender();
