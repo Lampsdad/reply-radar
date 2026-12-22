@@ -94,8 +94,8 @@ test('knows when a photo or a dialog of X\'s covers the page', () => {
 });
 
 test('knows the pages of X that show no posts', () => {
-  for (const p of ['/i/grok', '/i/grok/share/abc', '/i/chat', '/i/chat/123-456', '/messages', '/messages/compose', '/settings/account', '/i/flow/login', '/i/premium_sign_up']) assert.equal(Dom.noPosts(p), true, p);
-  for (const p of ['/home', '/', '', '/grok', '/grok/status/1', '/messagesfan', '/i/lists/123', '/i/bookmarks', '/i/communities/1', '/notifications', '/DemoUser/with_replies']) assert.equal(Dom.noPosts(p), false, p);
+  for (const p of ['/i/grok', '/i/grok/share/abc', '/i/chat', '/i/chat/123-456', '/messages', '/messages/compose', '/settings/account', '/i/flow/login', '/i/premium_sign_up', '/i/money', '/compose/articles', '/compose/articles/edit/1']) assert.equal(Dom.noPosts(p), true, p);
+  for (const p of ['/home', '/', '', '/compose/post', '/jobsearch', '/grok', '/grok/status/1', '/messagesfan', '/i/lists/123', '/i/bookmarks', '/i/communities/1', '/notifications', '/DemoUser/with_replies']) assert.equal(Dom.noPosts(p), false, p);
 });
 
 test('knows an open Grok or Chat drawer from its round button', () => {
@@ -117,5 +117,5 @@ test('everything put on the page shows by content.css alone, whatever X\'s own s
   const ui = read('ui.js');
   assert.equal([...ui.matchAll(/= part\('(?:div|section)'\)/g)].length, 7, 'badge, tooltip, panel, both catch-up boxes, camera, toast');
   assert.deepEqual([...ui.matchAll(/createElement\((.+?)\)/g)].map((m) => m[1]), ['tag', "'button'"], 'nothing else, but the button in the toast');
-  assert.ok(!/\.hidden = true|'hidden'/.test(ui), "X's Grok hides [hidden] with !important");
+  assert.ok(!/\.hidden = |setAttribute\('hidden'/.test(ui), "X's Grok hides [hidden] with !important");
 });

@@ -91,7 +91,7 @@
    of it stays behind on an open page when Firefox takes this file away with the extension. */
 #clout-panel, #clout-toast, #clout-tooltip.open { display: block !important; }
 .clout-badge, .clout-copy, #clout-catchup, #clout-toast.acts { display: flex !important; }
-#clout-panel.away { display: none !important; }
+#clout-panel.away, .clout-badge[data-nofit] { display: none !important; }
 
 .clout-badge {
   box-sizing: border-box;

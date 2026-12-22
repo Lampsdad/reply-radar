@@ -157,6 +157,12 @@
       estEl.textContent = res.replied ? 'Replied' : '~' + U.fmtNum(res.est);
       badge.setAttribute('aria-label', `Reply Radar score ${res.score}, ${res.tierLabel}${now ? ', reply now' : ''}. About ${U.countOf(res.est, 'view', 'views')} on a reply.`);
     }
+    if ('narrow' in badge.dataset) {
+      delete badge.dataset.nofit;
+      const cut = (el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'hidden';
+      // Who wrote it matters more, and the post behind the photo still has its badge.
+      if ([...article.querySelectorAll('[data-testid="User-Name"] *')].some(cut)) badge.dataset.nofit = '';
+    }
     if (tooltip.pinned === badge || tooltip.hover === badge) tooltip.show(badge);
   }
 

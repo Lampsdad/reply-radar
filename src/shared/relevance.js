@@ -44,7 +44,7 @@
     'lets may might must shall she her hers him his himself herself myself yourself ourselves because ' +
     'since until after before though although both either neither whether via per etc okay sure maybe ' +
     'actually literally basically probably pretty quite rather lot lots bit big little right take come ' +
-    'came give look use used using thanks thank please amp http https www com'
+    'came coming taking giving looking saying seeing thinking trying give look use used using thanks thank please amp http https www com'
   ).split(/\s+/));
 
   const URL_RE = /\bhttps?:\/\/\S+|\bwww\.\S+/giu;
