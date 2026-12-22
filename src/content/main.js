@@ -823,7 +823,7 @@
     }
     adoptHandle();
     checkAccount();
-    if (Dom.overlayOpen(document, location.pathname) !== overlay) updatePanel();
+    if (panelInTheWay() !== overlay) updatePanel();
     const c = ctx();
     const shown = state.shown.size;
     let scored = false;
@@ -894,12 +894,14 @@
     if (!panelTimer) panelTimer = setTimeout(() => { panelTimer = 0; updatePanel(); }, 1000);
   }
 
-  let overlay = false; // X's photo viewer or a dialog is open: the panel would sit on top of it
+  let overlay = false; // something of X's is open that the panel would sit on top of
+  // The photo viewer, a dialog, or (unless you moved the panel somewhere else) Grok or Chat in its corner.
+  const panelInTheWay = () => Dom.overlayOpen(document, location.pathname) || (!state.settings.panelPos && Dom.drawerOpen(document));
 
   function updatePanel() {
     if (!state.ready || !state.onPage || timers.orphaned) return;
     const S = state.settings;
-    overlay = Dom.overlayOpen(document, location.pathname);
+    overlay = panelInTheWay();
     const hidden = overlay || holdUi(); // first run: the welcome prompt comes before the panel
     UI.panel.apply(S, { hidden });
     if (hidden || !S.showPanel || S.panelCollapsed || document.hidden) return;
@@ -1301,7 +1303,7 @@
           for (const n of r.addedNodes) {
             if (!isOwnNode(n)) { scheduleRender(); return; }
           }
-          if (overlay && r.removedNodes.length) { scheduleRender(); return; } // the photo viewer or dialog may have closed
+          if (overlay && r.removedNodes.length) { scheduleRender(); return; } // the photo viewer, dialog or drawer may have closed
         }
       });
       timers.observer.observe(document.body, { childList: true, subtree: true });

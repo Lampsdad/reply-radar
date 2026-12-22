@@ -443,6 +443,12 @@
           handlers.onSelect(li.dataset.id, li.dataset.handle, e);
         }
       });
+      // The middle button opens the post in a new tab, as on a link (and doesn't start scrolling the list).
+      this.list.addEventListener('mousedown', (e) => { if (e.button === 1 && e.target.closest('li[data-id]')) e.preventDefault(); });
+      this.list.addEventListener('auxclick', (e) => {
+        const li = e.button === 1 && !e.target.closest('button') && e.target.closest('li[data-id]');
+        if (li) handlers.onSelect(li.dataset.id, li.dataset.handle, { ctrlKey: true });
+      });
       this.list.addEventListener('keydown', (e) => {
         const li = (e.key === 'Enter' || e.key === ' ') && e.target.matches('li[data-id]') && e.target;
         if (!li) return;
