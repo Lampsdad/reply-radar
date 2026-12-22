@@ -208,7 +208,7 @@
   }
 
   /** X's pages without posts, which use their whole width (and the corner the panel sits in) for something else. */
-  const noPosts = (pathname) => /^\/(?:messages|settings|i\/(?:grok|chat|flow|premium\w*))(?:\/|$)/i.test(pathname || '');
+  const noPosts = (pathname) => /^\/(?:messages|settings|jobs|compose\/articles|i\/(?:grok|chat|calls|money|flow|jobs|account_analytics|premium\w*))(?:\/|$)/i.test(pathname || '');
 
   NS.dom = { tweetIdentity, readMetrics, fromArticle, isPromoted, profileFollowers, accountHandle, pageViewer, overlayOpen, drawerOpen, noPosts };
   if (typeof module === 'object' && module.exports) module.exports = NS.dom;
