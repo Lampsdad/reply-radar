@@ -10,7 +10,7 @@
   window[FLAG] = true;
 
   const OP_RE = /\/graphql\/[^/?#]+\/([A-Za-z0-9_]+)/;
-  const PRIVATE_RE = /^dm|chat|inbox|message/i; // private messages and chats: never passed on
+  const PRIVATE_RE = /^dm|chat|inbox|message|conversation(?!timeline)/i; // private messages and chats: never passed on (a post's ConversationTimeline is public)
   const NOTIF_RE = /\/i\/api\/2\/notifications\/([a-z_]+)\.json/;
   const MAX_QUEUE = 40; // responses held until the content script says it is ready; oldest dropped first
   let ready = false;
