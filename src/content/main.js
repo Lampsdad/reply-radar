@@ -1066,6 +1066,16 @@
     endCatchup('stopped');
   }
 
+  // Stop at once without saving or reporting anything: everything was deleted, or this copy of the
+  // extension is cut off. True if it was reading.
+  function dropCatchup() {
+    const was = catchup.active || catchup.hop;
+    importRun++;
+    catchup.active = catchup.hop = false;
+    clearTimeout(catchup.timer);
+    return was;
+  }
+
   function endCatchup(reason) {
     store.flush(['replyLog', 'postLog', 'relevance']);
     scheduleRefit(500);
@@ -1156,6 +1166,7 @@
   }
 
   let importRun = 0; // counts imports, so a stopped one can tell
+  let wiped = false; // everything was deleted while this page was open: X won't send it the posts it already has again
   async function runImport(days) {
     const run = ++importRun;
     welcomeOpen = false;
@@ -1182,12 +1193,17 @@
     const path = `/${handle}/with_replies`;
     UI.catchup.update(`Found @${handle}. Opening your Replies tab…`);
     if (stopped()) return;
-    if (location.pathname.toLowerCase() === path.toLowerCase()) {
+    const here = location.pathname.toLowerCase() === path.toLowerCase();
+    if (here && !wiped) {
       startCatchup({ days });
       return;
     }
     const k = await Settings.authorizeLink();
-    if (!stopped()) location.replace(`${path}#rr-catchup=${days}&k=${k}`);
+    if (stopped()) return;
+    const url = `${path}#rr-catchup=${days}&k=${k}`;
+    if (!here) return location.replace(url);
+    history.replaceState(history.state, '', url);
+    location.reload();
   }
 
   // -------------------------------------------------------- which account --
@@ -1259,9 +1275,7 @@
     if (timers.orphaned) return false;
     if (alive()) return true;
     timers.orphaned = true;
-    const reading = catchup.active || catchup.hop;
-    catchup.active = catchup.hop = false;
-    clearTimeout(catchup.timer);
+    const reading = dropCatchup();
     for (const id of timers.intervals) clearInterval(id);
     if (timers.observer) timers.observer.disconnect();
     try {
@@ -1324,6 +1338,17 @@
     if (area !== 'local') return;
     const held = holdUi();
     store.applyChanges(changes);
+    // Nothing but "Delete everything" removes these two.
+    const deleted = [NS.store.WRITER_KEY, 'onboarding'].some((k) => changes[k] && changes[k].newValue == null);
+    if (deleted) {
+      wiped = true;
+      store.forget();
+      state.own.clear();
+      dropCatchup();
+      if (hashRequest) hashRequest.trusted = false; // the link that opened this page is done with
+      welcomeOpen = false;
+      UI.catchup.hide();
+    }
     if (changes.profile) {
       const { id } = me();
       state.profile = changes.profile.newValue || {};
@@ -1364,7 +1389,7 @@
         repaintAll();
       }
     }
-    if (!held && holdUi()) { // everything was deleted: back to the start
+    if (deleted || (!held && holdUi())) { // back to the start
       UI.removeAll();
       UI.removeCopyButtons();
       welcomed = false;

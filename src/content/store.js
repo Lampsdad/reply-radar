@@ -166,11 +166,20 @@
       }
     }
 
+    /** Everything was deleted: drop unsaved edits too, also of datasets that had nothing stored yet (no change event names those). */
+    function forget() {
+      for (const key of Object.keys(defaults)) {
+        data[key] = clone(defaults[key]);
+        delete pending[key];
+        if (inflight[key]) inflight[key] = [];
+      }
+    }
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flush();
     });
 
-    return { data, load, mutate, flush, applyChanges };
+    return { data, load, mutate, flush, applyChanges, forget };
   }
 
   NS.store = { createStore, WRITER_KEY };

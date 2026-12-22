@@ -35,7 +35,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   class FakeDate extends RealDate { static now() { return now; } }
   const c = vm.createContext({ console, Date: FakeDate, setInterval() {}, clearInterval() {}, crypto: globalThis.crypto,
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
-    location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} disconnect() {} },
+    location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; }, reload() { catchupUi.reloaded = true; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} disconnect() {} },
     history: { state: null, replaceState(_s, _t, url) { catchupUi.url = url; } },
     window: { scrollTo() { catchupUi.scrolls++; }, stop() { catchupUi.stoppedMoving++; }, addEventListener(name, fn) { listeners[name] = fn; } },
     document: { body: {}, documentElement: { scrollHeight: 5000 }, hidden: false, getElementById: () => null,
@@ -59,7 +59,8 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   c.Clout.store = { WRITER_KEY: '__rrWriter', createStore({ defaults }) {
     const data = {};
     store = { data, async load() { Object.assign(data, structuredClone({ ...defaults, ...initial })); },
-      mutate(k, fn) { fn(data[k]); }, flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, applyChanges() {} };
+      mutate(k, fn) { fn(data[k]); }, flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, applyChanges() {},
+      forget() { Object.assign(data, structuredClone(defaults)); } };
     return store;
   } };
   // An "article" here is { id, handle, ad }: what the real dom.js would read off it.
@@ -674,6 +675,32 @@ for (const namespace of ['chrome', 'browser']) {
     tab.catchup.asked = null;
     tab.runTimers();
     assert.equal(tab.catchup.asked, null);
+  });
+
+  test('deleting everything during an import stops it, saves nothing more and asks again', async () => {
+    const b = await makeBrowser({ onboarding: null }, namespace, { pathname: '/DemoUser/with_replies', hash: '#rr-catchup=30' });
+    b.runOnce();
+    const parent = F.tweet({ id: F.idAt(base - 60000), author: other, views: 900 });
+    const reply = F.tweet({ id: F.idAt(base), author: me, inReplyTo: { id: parent.rest_id, userId: '2', handle: 'writer' }, conversationId: parent.rest_id });
+    b.ingest([parent, reply]);
+    assert.equal(Object.keys(b.data.replyLog).length, 1);
+    assert.equal(b.db.onboarding.how, 'importing');
+    delete b.db.onboarding;
+    const { scrolls } = b.catchup;
+    const writes = b.writes.length;
+    const flushed = b.flushed.length;
+    b.changed({ onboarding: { oldValue: {} }, __rrWriter: { oldValue: {} } }); // storage.local.clear()
+    b.runTimers();
+    await b.settle();
+    assert.deepEqual([b.catchup.scrolls, b.writes.length, b.flushed.length, b.catchup.finished], [scrolls, writes, flushed, null]);
+    assert.deepEqual(b.data.replyLog, {});
+    assert.match(b.catchup.asked.msg, /^Welcome to Reply Radar/);
+    // Importing again from this page loads it afresh: X won't send it the same posts twice.
+    b.page.account = 'DemoUser';
+    b.catchup.asked.buttons[0].onClick();
+    await b.settle();
+    assert.equal(b.catchup.reloaded, true);
+    assert.match(b.catchup.url, /^\/DemoUser\/with_replies#rr-catchup=180&k=/);
   });
 
   test('an update during an import stops the reading and says so', async () => {

@@ -14,6 +14,6 @@ Reply Radar runs on x.com and keeps its data in the browser, so the most relevan
 - X data (or data a page script forges) that ends up in the extension's pages as HTML, or breaks the stored data;
 - anything that sends the user's data off their computer.
 
-One limit is by design: Reply Radar believes what X's page shows it, so a script already running on x.com (or another extension there) can make up posts and counts for it to log, as it could for you to read. It can't reach the stored data directly.
+One limit is by design: Reply Radar believes what X's page shows it, so a script already running on x.com (or another extension there) can make up posts and counts for it to log, as it could for you to read, and enough of them would push older entries out of the logs (export a backup now and then). It can't reach the stored data directly.
 
 Only the latest release is supported.
