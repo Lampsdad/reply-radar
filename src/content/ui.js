@@ -591,7 +591,7 @@
       }
       const W = (meta.models && meta.models.weights) || {};
       const notes = [U.countOf(meta.tracked, 'post', 'posts') + ' seen'];
-      notes.push(W.n && W.method !== 'default' ? `calibrated on ${W.n} of your replies` : `calibrates on your replies ${W.n ? 'as you log more' : 'once they are 12h old'}`);
+      notes.push(W.n && W.method !== 'default' ? `calibrated on ${W.n} of your replies` : W.n ? 'calibrates as you log more replies' : 'calibrates once your replies are 12h old');
       if (meta.note) notes.push(meta.note);
       this.foot.textContent = notes.join(' · ');
       this.clampIntoView(); // the new content may have made the panel taller
