@@ -235,18 +235,28 @@ test('forAccount leaves out what another of your accounts wrote', () => {
     myPosts: { 4: { v: 1 }, 6: { v: 2 } },
     authorStats: { someone: {}, writer: { n: 4, replyBacks: ['1', '2', '99'] } },
   };
-  const mine = learn.forAccount(data, '7');
+  const me = { id: '7', handleL: 'demouser' };
+  const mine = learn.forAccount(data, me);
   assert.deepEqual(Object.keys(mine.replyLog), ['1', '3'], 'entries that name no account stay');
   assert.deepEqual(Object.keys(mine.postLog), []);
   assert.deepEqual(Object.keys(mine.myPosts), ['6']);
   assert.deepEqual(mine.authorStats, { someone: {}, writer: { n: 4, replyBacks: ['1', '99'] } }, 'answers to your other account do not count');
   assert.deepEqual(data.authorStats.writer.replyBacks, ['1', '2', '99'], 'the stored data is untouched');
-  assert.equal(learn.forAccount(data, null).replyLog, data.replyLog, 'account not known yet: everything');
-  assert.equal(learn.forAccount({ replyLog: { 3: { id: '3' } } }, '7').postLog, undefined);
-  // What "Clear replies" leaves: the others' entries, never those without an account.
+  assert.equal(learn.forAccount(data, { id: null, handleL: 'demouser' }).replyLog, data.replyLog, "your id isn't known yet: everything");
+  assert.equal(learn.forAccount({ replyLog: { 3: { id: '3' } } }, me).postLog, undefined);
+  // A handle X was never opened with, typed in Settings: nothing is its own yet, so nothing is shown or cleared as such.
+  const typed = { id: null, handleL: 'newcomer', other: true };
+  const none = learn.forAccount({ ...data, followerLog: [[1, 5, '7'], [2, 6]] }, typed);
+  assert.deepEqual([none.replyLog, none.postLog, none.myPosts, none.followerLog], [{}, {}, {}, []]);
+  assert.deepEqual(learn.ofOthers(data.replyLog, typed), data.replyLog);
+  // One used before: its own entries, and those without an account are the other one's.
+  assert.deepEqual(Object.keys(learn.forAccount(data, { id: '8', handleL: 'second', other: true }).replyLog), ['2']);
+  // Marked with the handle, from before the id was known.
+  assert.deepEqual(Object.keys(learn.forAccount({ replyLog: { 1: { by: '@demouser' }, 2: { by: '@second' } } }, me).replyLog), ['1']);
+  // What "Clear replies" leaves: the others' entries.
   const log = { 1: { by: '7' }, 2: { by: '8' }, 3: {} };
-  assert.deepEqual(Object.keys(learn.ofOthers(log, '7')), ['2']);
-  assert.deepEqual([learn.ofOthers(log, null), learn.ofOthers(undefined, '7')], [{}, {}]);
+  assert.deepEqual(Object.keys(learn.ofOthers(log, me)), ['2']);
+  assert.deepEqual([learn.ofOthers(log, { id: null, handleL: '' }), learn.ofOthers(undefined, me)], [{}, {}]);
 });
 
 test('coaching says how many predictions were made after the fact', () => {

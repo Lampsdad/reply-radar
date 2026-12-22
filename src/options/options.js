@@ -38,7 +38,7 @@
     data.replyLog = data.replyLog || {};
     logged = { replyLog: data.replyLog, postLog: data.postLog };
     // Replies and posts of your other accounts are stored too; everything here is about the one in Settings.
-    data = Learn.forAccount(data, Settings.effectiveMe(S, profile).id);
+    data = Learn.forAccount(data, Settings.effectiveMe(S, profile));
     models = Learn.fitAll(data, S);
   }
 
@@ -174,12 +174,16 @@
   }
 
   let closing = false;
+  let deleting = false; // everything, for good: nothing typed here may be saved after it
+  let newest = null; // the settings as last stored, by any page: this one redraws a little later
   async function saveSettings(patch, msg = 'Saved') {
+    if (deleting) return;
     if (closing) { // no time left to read what is stored first
-      ext.storage.local.set({ settings: Settings.normalize({ ...S, ...patch }) });
+      ext.storage.local.set({ settings: Settings.normalize({ ...S, ...newest, ...patch }) });
       return;
     }
     S = await Settings.save(patch);
+    newest = null;
     if ('myHandle' in patch) await loadAll(); // the numbers of that account
     else models = Learn.fitAll(data, S);
     renderAll();
@@ -267,6 +271,10 @@
 
   /** The finding under the title: how the best score band compares with the worst. */
   function repliesFinding(ins) {
+    const me = Settings.effectiveMe(S, profile);
+    if (!ins.total && me.other && Object.keys(logged.replyLog).length) {
+      return `Nothing of @${esc(S.myHandle)} here yet. Open X with that account once, so Reply Radar can tell your accounts apart. What it logged before is kept.`;
+    }
     if (!ins.total) return 'No replies logged yet. Use <b>Import from X</b> (top right) to read the ones you have already made, including from the X app.';
     if (!ins.settled) return `${U.countOf(ins.total, 'reply', 'replies')} logged. Each one settles once it is 12h old.`;
     const bands = ins.byScore.filter((b) => b.n >= 2 && b.median != null);
@@ -859,6 +867,7 @@
     const { myHandle } = Settings.normalize(out.settings);
     if (myHandle && !out.profile && (profile.handleL || '') !== myHandle.toLowerCase()) out.profile = { handleL: myHandle.toLowerCase(), handle: myHandle };
     if (Settings.onboardingPending(onboarding, logged) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
+    typing = null;
     await ext.storage.local.set(out);
     await reloadAll();
     toast('Backup restored');
@@ -872,8 +881,7 @@
   });
 
   // These two clear what the page shows: the account in Settings, not your others.
-  const theirs = (log) => Learn.ofOthers(log, Settings.effectiveMe(S, profile).id);
-  const othersOf = async (key) => theirs((await ext.storage.local.get(key))[key]);
+  const theirs = (log) => Learn.ofOthers(log, Settings.effectiveMe(S, profile));
   function clearing(key) {
     const any = Object.keys(theirs(logged[key])).length > 0;
     return { whose: any ? ` of @${S.myHandle}` : '', kept: any ? ' What your other accounts logged stays.' : '' };
@@ -882,7 +890,8 @@
   $('#clear-log').addEventListener('click', async () => {
     const { whose, kept } = clearing('replyLog');
     if (!confirm(`Delete every logged reply${whose} and the calibration learned from them?${kept} This cannot be undone.`)) return;
-    await ext.storage.local.set({ replyLog: await othersOf('replyLog') });
+    const { replyLog } = await ext.storage.local.get('replyLog');
+    await ext.storage.local.set({ replyLog: theirs(replyLog) });
     await reloadAll();
     toast('Reply log cleared');
   });
@@ -890,7 +899,9 @@
   $('#clear-posts').addEventListener('click', async () => {
     const { whose, kept } = clearing('postLog');
     if (!confirm(`Delete every logged original and quote post${whose}, including legacy post counts?${kept} This cannot be undone.`)) return;
-    await ext.storage.local.set({ postLog: await othersOf('postLog'), myPosts: {} });
+    const { postLog, myPosts = {} } = await ext.storage.local.get(['postLog', 'myPosts']);
+    const mine = Learn.forAccount({ postLog, myPosts }, Settings.effectiveMe(S, profile)).myPosts;
+    await ext.storage.local.set({ postLog: theirs(postLog), myPosts: Object.fromEntries(Object.entries(myPosts).filter(([id]) => !Object.hasOwn(mine, id))) });
     await reloadAll();
     toast('Post and quote log cleared');
   });
@@ -909,6 +920,8 @@
 
   $('#delete-all').addEventListener('click', async () => {
     if (!confirm('Delete everything Reply Radar has stored in this browser: replies, posts, follower history, what it learned, your handle and all settings? This cannot be undone.')) return;
+    typing = null;
+    deleting = true;
     await ext.storage.local.clear();
     await new Promise((r) => setTimeout(r, 700)); // an X tab may have been in the middle of saving
     await ext.storage.local.clear();
@@ -921,7 +934,9 @@
   // Browsing X in another tab writes data every few seconds; refresh at most every 5s.
   let reloadTimer = 0;
   ext.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local' || reloadTimer) return;
+    if (area !== 'local') return;
+    if (changes.settings) newest = changes.settings.newValue || null;
+    if (reloadTimer) return;
     if (!Object.keys(changes).some((k) => k === 'settings' || k === 'profile' || k === 'onboarding' || DATA_KEYS.includes(k))) return;
     reloadTimer = setTimeout(async () => {
       reloadTimer = 0;
