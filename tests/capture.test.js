@@ -18,6 +18,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   let store;
   let onChanged;
   let handlers;
+  let onNodes;
   const timers = new Map();
   let timerId = 0;
   const writes = [];
@@ -34,7 +35,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   class FakeDate extends RealDate { static now() { return now; } }
   const c = vm.createContext({ console, Date: FakeDate, setInterval() {}, crypto: globalThis.crypto,
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
-    location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { observe() {} },
+    location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} },
     history: { state: null, replaceState(_s, _t, url) { catchupUi.url = url; } },
     window: { scrollTo() { catchupUi.scrolls++; }, stop() { catchupUi.stoppedMoving++; } },
     document: { body: {}, documentElement: { scrollHeight: 5000 }, hidden: false,
@@ -87,6 +88,8 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   return {
     data: store.data, db, writes, flushed, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
     event(name) { listeners[name](); },
+    // X added something to the page.
+    nodesAdded() { onNodes([{ addedNodes: [{ nodeType: 1, classList: { contains: () => false }, closest: () => null }], removedNodes: [] }]); },
     settle,
     setNow(t) { now = t; },
     ingest(tweets, op = 'UserTweets') {
@@ -423,6 +426,7 @@ for (const namespace of ['chrome', 'browser']) {
       const theirs = F.tweet({ id: F.idAt(base - 3600e3), author: other, views: 900 });
       const mine = F.tweet({ id: F.idAt(base - 1800e3), author: me, views: 40, inReplyTo: { id: theirs.rest_id, userId: '2', handle: 'writer' }, conversationId: theirs.rest_id });
       b.ingest([theirs, mine], 'HomeTimeline');
+      for (let i = 0; i < 40; i++) b.ingest([], 'PinnedTimelines'); // X asks for a lot more as it opens
       b.runTimers();
       await b.settle();
       assert.deepEqual(b.writes, []);
@@ -639,6 +643,10 @@ for (const namespace of ['chrome', 'browser']) {
     b.page.articles = [{ id: shown.rest_id, handle: 'writer' }];
     b.runTimers();
     assert.deepEqual([b.panel.updates.at(-1).ids.join(), b.panel.updates.at(-1).candidates, b.panel.updates.at(-1).tracked], [shown.rest_id, 1, 1]);
+    b.page.articles.push({ id: sent.rest_id, handle: 'writer' }); // X draws a post after its data came
+    b.nodesAdded();
+    b.runTimers();
+    assert.equal(b.panel.updates.at(-1).tracked, 2);
     b.page.overlay = true;
     b.ingest([shown], 'TweetDetail');
     b.runTimers();

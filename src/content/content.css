@@ -123,14 +123,16 @@
 }
 .clout-badge[data-place="row"] {
   flex: none;
-  align-self: center;
+  align-self: flex-start;
   width: auto;
-  margin: 0 8px 0 auto; /* beside the More button, however X spreads the row */
+  margin: -2px 8px 0 auto; /* level with the More button, and beside it however X spreads the row */
   padding: 5px 8px;
   flex-direction: row;
   align-items: baseline;
   gap: 6px;
 }
+.clout-badge[data-narrow] { margin-inline: auto 4px; }
+.clout-badge[data-narrow] .clout-badge-est { display: none; }
 .clout-badge[data-place="float"] .clout-badge-est, .clout-badge[data-place="row"] .clout-badge-est { margin-top: 0; }
 .clout-t-excl {
   padding: 6px 0;

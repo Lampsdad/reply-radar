@@ -36,13 +36,18 @@
       const S = C.settings.normalize({ myHandle: 'DemoUser', nicheKeywords: ['startup'], favoriteAuthors: ['ada_builds'] });
       const me = C.settings.effectiveMe(S, { handleL: 'demouser', followers: 800 });
 
-      // Reply log: 60 settled replies with snapshots, outcomes = prediction × 2 × noise.
+      // Reply log: 60 settled replies with snapshots, outcomes = prediction × 2 × noise (about ×/÷ 3, like real ones).
       const replyLog = {};
       const authors = ['ada_builds', 'calm_investor', 'indie_sam', 'kai_writes', 'devon_ships'];
+      const sizes = [1900000, 6300, 131000, 42000, 380000];
+      const noise = () => Math.exp((rand() + rand() + rand() - 1.5) * 2.2);
+      const said = ['Great point. We saw the same thing after we cut our sign-up form in half', 'Which part took you the longest?',
+        'Agree on focus. The hard bit is saying no to the good ideas, not the bad ones', 'How did you measure that?',
+        'We tried this last spring and the second week was the turning point', 'Is there a write-up of this somewhere?'];
       for (let i = 0; i < 60; i++) {
         const replyAt = now - (14 + i * 9) * 3600e3;
         const ageMin = 3 + rand() * 200;
-        const followers = Math.round(10 ** (3 + rand() * 3.5));
+        const followers = sizes[i % 5];
         const parent = {
           id: idAt(replyAt - ageMin * 60000, i), source: 'gql', authorId: '1', handle: authors[i % 5], followers,
           createdAt: replyAt - ageMin * 60000, capturedAt: replyAt, text: i % 3 ? 'startup advice thread' : 'random thoughts?',
@@ -51,10 +56,10 @@
         const r = C.scoring.scoreTweet(parent, { settings: S, me, now: replyAt, models: null });
         const id = idAt(replyAt, i);
         replyLog[id] = {
-          id, parentId: parent.id, parentHandle: parent.handle, createdAt: replyAt, text: 'Great point, here is my take #' + i,
+          id, parentId: parent.id, parentHandle: parent.handle, createdAt: replyAt, text: said[i % said.length],
           snapshot: r.snapshot, parent: { handle: parent.handle, followers },
           style: C.coach.styleOf(i % 2 ? 'Short one?' : 'A longer reply that goes into a bit more detail about the topic at hand', { hasMedia: i % 5 === 0 }),
-          metrics: { views: Math.round(r.est * 2 * Math.exp((rand() - 0.5))), likes: 2, replies: 0, retweets: 0, observedAt: now },
+          metrics: { views: Math.round(r.est * 2 * noise()), likes: 2, replies: 0, retweets: 0, observedAt: now },
           replyBack: i % 17 === 0,
         };
       }
@@ -87,7 +92,7 @@
       for (let i = 0; i < 25; i++) C.relevance.add(relevance, C.relevance.tokenize('bootstrapped saas founders revenue growth'), 'pos', 'indie_sam');
       for (let i = 0; i < 60; i++) C.relevance.add(relevance, C.relevance.tokenize('football match tonight league'), 'bg');
       const authorStats = {
-        ada_builds: { hours: { 14: 6, 15: 4, 16: 2 }, updatedAt: now }, calm_investor: { hours: { 2: 3, 3: 3 }, updatedAt: now },
+        ada_builds: { handle: 'ada_builds', followers: 1900000, hours: { 14: 6, 15: 4, 16: 2 }, updatedAt: now }, calm_investor: { hours: { 2: 3, 3: 3 }, updatedAt: now },
         interp_lab: { handle: 'interp_lab', name: 'Interp Lab', followers: 21000, tier: 'lab', tierLabel: 'AnthropicAI', n: 8, nTopic: 7, convos: ['1', '2'], updatedAt: now },
         mitprof: { handle: 'mitprof', name: 'Theory Prof', followers: 9900, tier: 'research', n: 3, nTopic: 2, replyBacks: ['5'], updatedAt: now },
         llm_builder: { handle: 'llm_builder', followers: 4200, tier: null, n: 6, nTopic: 5, updatedAt: now },
@@ -113,7 +118,7 @@
       if (query.has('empty')) for (const id of Object.keys(postLog)) delete postLog[id];
       const db = { settings: S, profile: { handleL: 'demouser', followers: 980, premium: false }, replyLog, postLog, curveTracks, threadObs, followerLog, myPosts: {}, relevance, feedback: {}, authorStats };
       // ?welcome: a brand-new install (no data, default settings), so the first-run welcome shows.
-      if (query.has('welcome')) Object.assign(db, { settings: C.settings.normalize(), profile: {}, replyLog: {}, postLog: {}, curveTracks: {}, threadObs: {}, followerLog: [], authorStats: {} });
+      if (query.has('welcome')) Object.assign(db, { settings: C.settings.normalize({ languages: ['en'] }), profile: {}, replyLog: {}, postLog: {}, curveTracks: {}, threadObs: {}, followerLog: [], authorStats: {} });
       const listeners = [];
       window.chrome = {
         storage: {
@@ -145,7 +150,7 @@
       demo.textContent = 'Demo data: these results are synthetic, not your account history.';
       demo.className = 'pill warn';
       demo.style.cssText = 'margin:0 0 20px;height:auto;padding:5px 10px;line-height:16px;white-space:normal';
-      document.querySelector('main').prepend(demo);
+      if (!query.has('shot')) document.querySelector('main').prepend(demo); // ?shot: without the note, for the screenshots in assets/
       // Each area is its own view: ?show=<view> opens it the way a link from the popup would.
       if (query.get('show')) location.hash = query.get('show');
       const s = document.createElement('script');

@@ -89,12 +89,13 @@
     while (more && more !== article && more.parentElement && !more.parentElement.contains(name)) more = more.parentElement;
     if (name && more && more !== article && isRow(more.parentElement)) {
       badge.dataset.place = 'row';
+      if (article.clientWidth < 440) badge.dataset.narrow = ''; // beside an open photo there is barely room for the name
       more.insertAdjacentElement('beforebegin', badge);
       return;
     }
     badge.dataset.place = 'float';
     if (getComputedStyle(article).position === 'static') article.classList.add('clout-rel');
-    article.appendChild(badge);
+    if (badge.parentElement !== article) article.appendChild(badge);
   }
 
   const isOpened = (id) => location.pathname.split('/status/')[1]?.split('/')[0] === id;
@@ -120,6 +121,8 @@
       badge.setAttribute('role', 'button');
       badge.tabIndex = 0;
       badge.innerHTML = '<span class="clout-badge-score"></span><span class="clout-badge-est"></span>';
+      placeBadge(article, badge);
+    } else if (badge.dataset.place === 'float') { // placed while X was still drawing the post
       placeBadge(article, badge);
     }
     badge.cloutData = { rec, res };

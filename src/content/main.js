@@ -34,7 +34,7 @@
   // apart, so every logged point is usable, and MAX_FOLLOWER_POINTS spans at least a year.
   const FOLLOWER_LOG_GAP_MS = 2 * 3600 * 1000;
   const MAX_PENDING = 60; // page payloads held while boot loads storage
-  const MAX_WAITING = 12; // and while the welcome prompt waits for an answer
+  const MAX_WAITING = 12; // responses with posts in them held while the welcome prompt waits for an answer
   // Catch-up: "#rr-catchup=<days>" on your Replies tab or profile scrolls it for you. X's Replies
   // tab lists only replies (and posts you continued in a thread), so a Replies-tab catch-up goes
   // on to your Posts tab; "&after=<replies>.<rebuilt>" carries its counts into that one's summary.
@@ -159,12 +159,11 @@
 
   document.addEventListener('clout:payload', (e) => {
     if (typeof e.detail !== 'string' || !checkAlive()) return;
-    if (state.ready && agreed()) {
-      ingest(e.detail);
-    } else {
-      state.pending.push(e.detail);
-      if (state.pending.length > (state.ready ? MAX_WAITING : MAX_PENDING)) state.pending.shift();
-    }
+    if (state.ready && agreed()) return ingest(e.detail);
+    // A page makes dozens of requests as it opens; before the prompt is answered only posts are worth holding.
+    if (state.ready && !e.detail.includes('"full_text"')) return;
+    state.pending.push(e.detail);
+    if (state.pending.length > (state.ready ? MAX_WAITING : MAX_PENDING)) state.pending.shift();
   });
   const announce = () => document.dispatchEvent(new CustomEvent('clout:content-ready'));
   document.addEventListener('clout:hook-ready', announce);
@@ -829,6 +828,7 @@
     checkAccount();
     if (Dom.overlayOpen(document, location.pathname) !== overlay) updatePanel();
     const c = ctx();
+    const shown = state.shown.size;
     for (const article of document.querySelectorAll('article[data-testid="tweet"]')) {
       if (state.settings.showCopyButton) UI.addCopyButton(article);
       const ident = Dom.tweetIdentity(article);
@@ -844,6 +844,7 @@
       if (!res.excluded) res.quoteHistory = NS.reach.estimateQuote(state.models.quote, rec, c.now);
       UI.decorate(article, rec, res, state.settings);
     }
+    if (state.shown.size > shown) schedulePanel(); // its list ranks what has been on screen
   }
 
   /** Best posts seen so far, plus one "wildcard" from territory the model knows little about. */

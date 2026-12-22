@@ -26,7 +26,7 @@
           replyLog[id] = {
             id, parentId: 'p' + i, parentHandle: ['nora_ml', 'interp_lab', 'mitprof', 'llm_builder'][i % 4],
             createdAt: now - (14 + i * 10) * 3600e3, text: 'Reply ' + i,
-            snapshot: { score: 30 + (i * 7) % 60, predicted: v * (0.6 + (i % 5) * 0.2) },
+            snapshot: { score: Math.round(26 * Math.log10(v) + (i * 7) % 30 - 15), predicted: v * (0.6 + (i % 5) * 0.2) },
             metrics: { views: v, observedAt: now }, replyBack: i % 6 === 0,
           };
         });
@@ -34,7 +34,7 @@
       }
       const db = {
         settings: { myHandle: 'DemoUser' },
-        profile: q.has('empty') ? {} : { handleL: 'demouser', followers: 32, premium: true, followersFrom: 'page' },
+        profile: q.has('empty') ? {} : { handleL: 'demouser', followers: 900, premium: true, followersFrom: 'page' },
         replyLog,
       };
       window.chrome = {

@@ -47,6 +47,8 @@ main { padding: 32px 0 96px; }
 .prose p + p { margin-top: 10px; }
 .prose p { max-width: 75ch; }
 .table-scroll { overflow-x: auto; }
+#top-authors th { white-space: normal; } /* long handles fit beside five columns */
+#top-authors th:last-child { white-space: nowrap; }
 .text-cell { min-width: 220px; max-width: 420px; overflow-wrap: anywhere; }
 .text-cell a { color: var(--muted); }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; align-items: start; }
@@ -57,7 +59,6 @@ main { padding: 32px 0 96px; }
 .prose.cols { columns: 2; column-gap: 40px; }
 .prose.cols p { max-width: none; padding-bottom: 10px; break-inside: avoid; }
 .prose.cols p + p { margin-top: 0; }
-tr.more[hidden] { display: none; }
 .show-all { margin-top: 12px; }
 
 /* a figure that leads a card: a value with its label beside it */
@@ -202,7 +203,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 /* ---- first run: the welcome screen covers the page until you import or skip ---- */
 .welcome { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: rgba(0, 0, 0, 0.82); }
-.welcome[hidden] { display: none; }
 .welcome-card { width: min(560px, 100%); max-height: calc(100vh - 48px); overflow-y: auto; padding: 28px; border-radius: var(--radius-card); background: var(--surface); }
 .welcome-card h1 { margin-bottom: 10px; font-size: var(--fs-title); line-height: 28px; }
 .welcome-card p { color: var(--muted); }
@@ -212,6 +212,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .welcome-step { margin: 22px 0 10px; color: var(--text); font-size: var(--fs-section); font-weight: 600; line-height: 22px; }
 .welcome-setup { margin-bottom: 4px; }
 .welcome-setup .switch-row { gap: 12px; }
+#welcome-langs { margin-top: -8px; }
 
 /* ⓘ: hover or focus for an explanation (title). Sized to sit inside a table header or label. */
 .info {
