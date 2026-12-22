@@ -15,7 +15,7 @@ Mozilla's store gets its own build. It refuses the `update_url` that the self-ho
 
 Both keep the add-on ID, so on AMO the listed version goes under the existing add-on (**Upload New Version → On this site**). People who installed the `.xpi` from GitHub keep getting updates from GitHub.
 
-Images: `assets/store/` has five 1280×800 screenshots and the 440×280 tile, made with fictional accounts. The icon is `icons/icon128.png`.
+Images: `assets/store/` has five 1280×800 screenshots, numbered in the order to upload them, and the 440×280 tile. They show made-up accounts and example numbers, taken from the test pages in a 1280×800 window (`npm run serve`, then `tests/harness.html?demo`, `?demo&tooltip=0`, and `tests/options-harness.html?shot&show=replies`, `coaching` or `targets`). The icon is `icons/icon128.png`.
 
 ## Text for both
 
@@ -38,7 +38,7 @@ Images: `assets/store/` has five 1280×800 screenshots and the 440×280 tile, ma
 >
 > Private by design. Reply Radar reads the posts, profiles and notifications X already shows you, and keeps a log of your replies and posts and statistics on what you scroll past. All of it stays in your browser: no account, no server, no analytics. It never posts, likes, follows or messages.
 >
-> The scores are estimates from public counts, not promises.
+> The scores are estimates from public counts, not promises. The screenshots show example data.
 >
 > Free and open source (MIT): https://github.com/Lampsdad/reply-radar
 >
@@ -69,7 +69,7 @@ Images: `assets/store/` has five 1280×800 screenshots and the 440×280 tile, ma
 - *Personally identifiable information*: the X handle and name of the user's own account.
 - *Personal communications*: no (private messages are never read).
 - *Web history*: no.
-- *User activity*: no (no clicks, keystrokes or mouse movements are recorded; ratings such as **Not for me** are settings the user makes).
+- *User activity*: no (no clicks, keystrokes or mouse movements are recorded; ratings such as **Not for me** are settings the user makes, and the X responses it reads count as website content).
 - *Website content*: yes, the posts, profiles and notifications X shows.
 
 Then certify all three statements: data is not sold or transferred, not used for anything unrelated to the single purpose, and not used for creditworthiness or lending.

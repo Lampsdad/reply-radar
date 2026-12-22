@@ -200,7 +200,7 @@
     for (const d of drivers.slice(0, 3)) notes.push(`${d.kind === 'quote' ? 'Quote posts' : 'Original posts'} with ${lowerFirst(d.label)} show ${d.ratio.toFixed(2)}× the ${normalized ? 'follower-adjusted ' : ''}reach of those without (${d.n} vs. ${d.otherN} posts; small-sample estimate shrunk toward 1×).`);
     for (const kind of ['post', 'quote']) {
       const c = kinds[kind].signals.slice().sort((a, b) => Math.abs(Math.log(b.ratio)) - Math.abs(Math.log(a.ratio)))[0];
-      if (c) notes.push(`For ${kind === 'quote' ? 'quotes' : 'originals'}, ${lowerFirst(c.label)} is associated with ${c.ratio.toFixed(2)}× later ${normalized ? 'follower-adjusted ' : ''}reach (${c.n} vs. ${c.otherN} posts, shrunk toward 1×). Early readings are taken at 30–120 minutes; this is not proof of an algorithmic boost.`);
+      if (c) notes.push(`For ${kind === 'quote' ? 'quotes' : 'originals'}, ${lowerFirst(c.label)} go with ${c.ratio.toFixed(2)}× later ${normalized ? 'follower-adjusted ' : ''}reach (${c.n} vs. ${c.otherN} posts, shrunk toward 1×). Early readings are taken at 30–120 minutes; this is not proof of an algorithmic boost.`);
     }
     if (rows.length && !drivers.length) notes.push('Style comparisons need at least 5 posts with a feature and 5 without, within the same format.');
     return { summary, kinds, drivers, notes, recent: all.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };

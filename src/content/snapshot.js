@@ -341,13 +341,29 @@
     return defs.childNodes.length ? svg : null;
   }
 
+  /** Where the picture ends: X puts "Relevant" and "View quotes" under an opened post's action bar, and those stay out. */
+  function bottomOf(article, rect) {
+    const reply = article.querySelector('[data-testid="reply"]');
+    const bar = reply && reply.closest('[role="group"]');
+    if (!bar || !article.contains(bar)) return rect.bottom;
+    const end = bar.getBoundingClientRect().bottom;
+    let bottom = rect.bottom;
+    for (let el = bar; el !== article; el = el.parentElement) {
+      for (let next = el.nextElementSibling; next; next = next.nextElementSibling) {
+        const r = next.getBoundingClientRect();
+        if (r.height && r.top >= end - 1 && !next.matches(SKIP_SELECTOR)) bottom = Math.min(bottom, r.top);
+      }
+    }
+    return bottom;
+  }
+
   /** Everything read from the page, synchronously, as the post looks right now. */
   function capture(article) {
     const rect = article.getBoundingClientRect();
     const cs = getComputedStyle(article);
     const job = {
       width: Math.max(1, Math.ceil(rect.width)),
-      height: Math.max(1, Math.ceil(rect.height)),
+      height: Math.max(1, Math.ceil(bottomOf(article, rect) - rect.top)),
       ground: groundBehind(article),
       props: propList(cs),
       images: [], // { el, src, attr }: pictures to inline

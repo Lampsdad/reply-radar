@@ -34,4 +34,3 @@ body { width: 380px; padding: 10px 16px 12px; }
 /* ---- first run: the welcome prompt replaces the popup until you import or skip ---- */
 .welcome p { margin-top: 6px; }
 .welcome-actions { display: flex; gap: 8px; margin-top: 12px; }
-body > [hidden] { display: none !important; }

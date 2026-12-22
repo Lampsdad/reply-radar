@@ -844,7 +844,9 @@
 
   $('#delete-all').addEventListener('click', async () => {
     if (!confirm('Delete everything Reply Radar has stored in this browser: replies, posts, follower history, what it learned, your handle and all settings? This cannot be undone.')) return;
+    const { languages } = Settings.normalize({ languages: [...navigator.languages] });
     await ext.storage.local.clear();
+    await ext.storage.local.set({ settings: { languages: languages.slice(0, 2) } }); // background.js does this on install
     location.href = location.pathname; // as after a fresh install
   });
 
