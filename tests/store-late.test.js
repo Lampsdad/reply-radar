@@ -17,7 +17,7 @@ const votes = (b) => Object.fromEntries(Object.entries((stored(b).relevance || {
  * A tab that can die: from then on nothing it asks of storage is answered or done, except what had already been sent. Once
  * that is there it lets go of the lock. Its messages go to a background that takes its time but always gets there.
  */
-async function openMortalTab(b, { background = true, slow = 5, ...opts } = {}) {
+async function openMortalTab(b, { background = true, storage: own = true, slow = 5, ...opts } = {}) {
   let die;
   let dead = false;
   const sent = new Set();
@@ -37,6 +37,7 @@ async function openMortalTab(b, { background = true, slow = 5, ...opts } = {}) {
     return dead ? gone : got;
   };
   const storage = Object.fromEntries(['get', 'set', 'remove'].map((k) => [k, mortal(b.storage[k])]));
+  if (!own) storage.set = () => gone; // as in Firefox, where it goes with the page
   const tab = await openSplitTab({ ...b, storage: { ...b.storage, ...storage } }, opts);
   globalThis.chrome.runtime.sendMessage = ({ putAside }) => {
     if (!background) return Promise.reject(new Error('Could not establish connection'));
@@ -60,13 +61,21 @@ test('a vote is saved, and nothing of what was put aside for it stays', async ()
   same(b, tab);
 });
 
-test('without the background the page puts it aside itself', async () => {
-  const b = makeWorld(2);
-  const tab = await openMortalTab(b, { background: false });
-  await vote(tab, '1', 1);
-  await b.quiet();
-  await wait(60);
-  assert.deepEqual([votes(b), late(b)], [{ 1: 1 }, []]);
+test('it is put aside also when the background is asleep and never hears of it, or when only the background does it', async () => {
+  for (const [background, storage] of [[false, true], [true, false]]) {
+    const b = makeWorld(2);
+    const tab = await openMortalTab(b, { background, storage });
+    vote(tab, '1', 1);
+    tab.die(); // the very next moment
+    await wait(60);
+    await b.quiet();
+    assert.equal(late(b).length, 1);
+    const next = await openMortalTab(b, { background });
+    await next.flush();
+    await b.quiet();
+    await wait(60);
+    assert.deepEqual([votes(b), late(b)], [{ 1: 1 }, []]);
+  }
 });
 
 test('a vote made just before the tab closes is made by the next one that opens, once', async () => {

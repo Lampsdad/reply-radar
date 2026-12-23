@@ -106,13 +106,13 @@ for (const namespace of ['chrome', 'browser']) {
 }
 
 /** background.js as the browser runs it: Firefox loads its scripts by the manifest, Chrome only this one. */
-function background(namespace, db, { opened = [], fail = false } = {}) {
+function background(namespace, db, { opened = [], sets = [], fail = false } = {}) {
   const on = {};
   const listen = (name) => ({ addListener(fn) { on[name] = fn; } });
-  const c = vm.createContext({ navigator: { languages: ['de-DE', 'en'] }, [namespace]: {
+  const c = vm.createContext({ navigator: { languages: ['de-DE', 'en'] }, setTimeout, [namespace]: {
     storage: { local: {
       async get() { return structuredClone(db); },
-      async set(v) { if (fail) throw new Error('disk full'); Object.assign(db, structuredClone(v)); },
+      async set(v) { if (fail) throw new Error('disk full'); sets.push(v); Object.assign(db, structuredClone(v)); },
     } },
     runtime: { getURL: (f) => f, onInstalled: listen('installed'), onMessage: listen('message') },
     tabs: { create({ url }) { opened.push(url); } },
@@ -144,12 +144,19 @@ test('an update marks a first import that was running as cut off, and leaves fin
 for (const namespace of ['chrome', 'browser']) {
   test(`${namespace}: the background stores what an X page asks it to, and says when it couldn't`, async () => {
     const db = { settings: { myHandle: 'portable', dimThreshold: 30 } };
-    const bg = background(namespace, db);
+    const sets = [];
+    const bg = background(namespace, db, { sets });
     assert.equal(await bg.send({ putAside: { 'late:a:1': { op: 'vote' } } }), true);
     assert.deepEqual(db['late:a:1'], { op: 'vote' });
     // Two patches at the same time, as from two tabs.
     assert.deepEqual(await Promise.all([bg.send({ saveSettings: { dimThreshold: 40 } }), bg.send({ saveSettings: { favoriteAuthors: ['someone'] } })]), [true, true]);
     assert.deepEqual([db.settings.myHandle, db.settings.dimThreshold, [...db.settings.favoriteAuthors]], ['portable', 40, ['someone']]);
+    // Two favorites that were waiting for the background to start: the first alone is never stored, the page shows both already.
+    sets.length = 0;
+    await Promise.all([bg.send({ saveSettings: { favoriteAuthors: ['a'] } }), bg.send({ saveSettings: { favoriteAuthors: ['a', 'b'] } })]);
+    assert.deepEqual(sets.map((v) => [...v.settings.favoriteAuthors]), [['a', 'b']]);
+    await bg.send({ saveSettings: { favoriteAuthors: [] } });
+    assert.equal(db.settings.favoriteAuthors.length, 0);
     for (const other of [null, {}, { toString: 1 }, { somethingElse: 1 }]) assert.equal(await bg.send(other), 'not for us');
     assert.equal(await background(namespace, {}, { fail: true }).send({ putAside: { 'late:a:1': {} } }), false);
   });

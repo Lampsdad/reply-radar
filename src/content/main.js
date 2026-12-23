@@ -115,15 +115,14 @@
     if (!alive()) return;
     try { await ext.storage.local.remove(key); } catch (_) { /* extension reloaded */ }
   }
-  // Takes effect here at once; storage gets the patch only, on top of what other tabs have saved by then.
-  // background.js stores it: that happens even if you close this tab the next moment.
+  // Takes effect here at once. It is stored twice, for you may close this tab the next moment: Chrome still does what
+  // a page has asked of storage (without reading first), and in Firefox what background.js was told arrives.
   async function saveSettings(patch) {
     state.settings = Settings.normalize({ ...state.settings, ...patch });
     if (!alive()) return;
-    try {
-      if (await ext.runtime.sendMessage({ saveSettings: patch })) return;
-    } catch (_) { /* nobody there: do it here */ }
-    await Settings.save(patch).catch(() => {});
+    const stored = storageSet({ settings: state.settings });
+    try { ext.runtime.sendMessage({ saveSettings: patch }).catch(() => {}); } catch (_) { /* extension reloaded */ }
+    await stored;
   }
 
   const me = () => Settings.effectiveMe(state.settings, state.profile);
@@ -1386,8 +1385,20 @@
 
   const modelSignature = (S) => JSON.stringify(MODEL_SETTINGS.map((k) => S[k]));
 
-  ext.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
+  ext.storage.onChanged.addListener((changes, area) => { if (area === 'local') takeOver(changes); });
+  // A page back from the back/forward cache hasn't heard of what was changed meanwhile. (store.js sees to the datasets.)
+  window.addEventListener('pageshow', async (e) => {
+    if (!e.persisted || !state.ready || !alive()) return;
+    let now;
+    try { now = await ext.storage.local.get(['settings', 'profile', 'onboarding']); } catch (_) { return; }
+    const have = { settings: state.settings, profile: state.profile, onboarding: state.onboarding };
+    const read = { settings: Settings.normalize(now.settings), profile: now.profile || {}, onboarding: now.onboarding || null };
+    const other = Object.keys(have).filter((k) => JSON.stringify(have[k]) !== JSON.stringify(read[k]));
+    if (other.length) takeOver(Object.fromEntries(other.map((k) => [k, { newValue: now[k] }])));
+  });
+
+  /** Changes in what is stored, as storage.onChanged has them. */
+  function takeOver(changes) {
     const held = holdUi();
     const changed = store.applyChanges(changes); // the datasets
     // Nothing but "Delete everything" removes these two.
@@ -1460,7 +1471,7 @@
     // replaces them on "Reset models" and imports.
     if ((changed.has('curveTracks') || changed.has('threadObs')) && !changes[NS.store.WRITER_KEY]) scheduleRefit();
     if (changes.settings || changes.profile || changed.has('relevance')) repaintAll();
-  });
+  }
 
   // ------------------------------------------------------------------ boot --
 

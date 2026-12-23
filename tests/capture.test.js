@@ -114,7 +114,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   await settle();
   return {
     data: store.data, clock, db, writes, flushed, aside, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
-    event(name) { listeners[name](); },
+    event(name, e) { return listeners[name](e); },
     // X added something to the page.
     nodesAdded() { onNodes([{ addedNodes: [{ nodeType: 1, classList: { contains: () => false }, closest: () => null }], removedNodes: [] }]); },
     settle,
@@ -933,6 +933,28 @@ for (const namespace of ['chrome', 'browser']) {
     b.changed(otherTab);
     b.runTimers();
     assert.deepEqual(profileWrites(), [1001, 1002]);
+  });
+
+  test('a favorite is on its way to storage before the click is over, and nothing is read first', async () => {
+    const b = await browser();
+    b.ingest([F.tweet({ id: F.idAt(base - 6e4), author: other, views: 500 })], 'HomeTimeline');
+    b.writes.length = 0;
+    b.feedback(F.idAt(base - 6e4), 'favorite');
+    assert.deepEqual(b.writes.map((w) => w.settings && w.settings.favoriteAuthors), [['writer']]);
+    assert.equal(b.writes[0].settings.myHandle, 'DemoUser', 'with the other settings as they were');
+  });
+
+  test('a page back from the back/forward cache takes in the settings that were changed meanwhile', async () => {
+    const b = await browser();
+    b.db.settings = { ...b.db.settings, favoriteAuthors: ['someone'], showPanel: false };
+    await b.event('pageshow', { persisted: false });
+    assert.equal(b.panel.applied.at(-1).show, true);
+    await b.event('pageshow', { persisted: true });
+    b.runTimers();
+    assert.equal(b.panel.applied.at(-1).show, false);
+    b.writes.length = 0;
+    b.handlers().onMove({ right: 5, bottom: 5 });
+    assert.deepEqual(b.writes[0].settings.favoriteAuthors, ['someone']);
   });
 
   test('replacing the curve or thread datasets from the options page refits the models', async () => {

@@ -8,8 +8,8 @@
 // An edit says which entries it touches, so saving reads and writes only the parts of the dataset those are in, and
 // a long list of edits goes in several small writes, for the page not to stall. An edit is always in one write whole.
 //
-// An edit you would miss (shared/edits.js) is also put aside at once, by background.js, for another tab to make if
-// this page goes away before it has saved it.
+// An edit you would miss (shared/edits.js) is also put aside at once, for another tab to make if this page goes away
+// before it has saved it.
 //
 // Writes are serialised: one at a time per tab (pump) and one at a
 // time across tabs (Web Lock; all x.com tabs share a lock manager), so no
@@ -186,8 +186,8 @@
     }
 
     /**
-     * An edit you would miss, by its name in shared/edits.js. ids as for mutate. background.js puts it aside at once:
-     * what is sent there arrives even if this page is gone a moment later. The caller sees to the saving (flush).
+     * An edit you would miss, by its name in shared/edits.js. ids as for mutate. It is put aside at once; the caller
+     * sees to the saving (flush).
      */
     function record(op, args, ids) {
       const { key, run } = Edits.OPS[op];
@@ -198,14 +198,15 @@
       putAside(e, { at: Date.now(), op, args, ids });
     }
 
-    async function putAside(e, edit) {
+    // Twice, since the page may be gone the next moment. Chrome still does what a page has asked of storage, but
+    // background.js may be asleep there and never get the message. In Firefox it is storage that goes with the page.
+    function putAside(e, edit) {
       if (!alive()) return;
       const aside = { [e.late]: edit };
-      try {
-        if (await ext.runtime.sendMessage({ putAside: aside })) return;
-      } catch (_) { /* nobody there: do it here */ }
       e.unsure = true;
-      try { if (!settled.has(e.late)) await ext.storage.local.set(aside); } catch (_) { /* extension reloaded */ }
+      for (const put of [() => ext.storage.local.set(aside).then(() => true), () => ext.runtime.sendMessage({ putAside: aside })]) {
+        try { put().then((done) => { if (done) e.unsure = false; }, () => {}); } catch (_) { /* extension reloaded */ }
+      }
     }
 
     /** These are done with: whatever is still stored of them goes, now or when it gets there (heardOf). */
