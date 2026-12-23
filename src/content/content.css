@@ -408,7 +408,7 @@ article.clout-flash::after {
 .clout-p-open .clout-mark { width: 20px; height: 20px; }
 .clout-p-num:empty { display: none; }
 /* No room for that either: a tab in the strip between X's menu and what is in the posts (ui.js, TAB_WIDTH). */
-#clout-panel.small.tab { width: 18px; border-radius: 9px; }
+#clout-panel.small.tab { width: 17px; border-radius: 9px; }
 .tab > .clout-p-open { gap: 3px; height: 54px; border-radius: 8px; font-size: 10px; line-height: 12px; letter-spacing: -0.4px; }
 .tab > .clout-p-open .clout-mark { width: 13px; height: 13px; }
 /* In a narrow window a message is about as wide as the page: it goes above the button. */

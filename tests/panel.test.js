@@ -14,14 +14,14 @@ const page = (vw, vh = 900, more = {}) => ({ vw, vh, posts: { left: X[vw][0], ri
 const WIDTH = { full: 360, small: 40 };
 const MARGIN = 17; // X's posts end this far before their column does
 // How many px of the posts' width it covers.
-const covers = (p, place, width = place.width || (place.tab ? 18 : WIDTH[place.size])) => {
+const covers = (p, place, width = place.width || (place.tab ? 17 : WIDTH[place.size])) => {
   const at = place.at || { right: 24, bottom: 144 };
   const right = p.vw - at.right;
   return Math.max(0, Math.min(right, p.posts.right) - Math.max(right - width, p.posts.left));
 };
 // Does it lie on something in a post, or on X's menu (its button to post ends 8px before the posts' column)?
 const inTheWay = (p, place) => {
-  const width = place.width || (place.tab ? 18 : WIDTH[place.size]);
+  const width = place.width || (place.tab ? 17 : WIDTH[place.size]);
   const right = p.vw - (place.at || { right: 24 }).right;
   return (right > p.posts.left + 15 && right - width < p.posts.right - MARGIN) || right - width < p.posts.left - 8;
 };
@@ -45,10 +45,10 @@ test('by default the panel is whole, narrower, a button or a tab, and never cove
 });
 
 test('the tab moves along its strip, and is a button anywhere else', () => {
-  assert.deepEqual(placePanel(page(690)).at, { right: 587, bottom: 32 }); // 85 to 103: X's menu ends at 81, avatars begin at 104
+  assert.deepEqual(placePanel(page(690)).at, { right: 586, bottom: 32 }); // 87 to 104: X's menu ends at 81, avatars begin at 104
   const along = { button: { right: 580, bottom: 500, tab: true } };
-  assert.deepEqual([placePanel(page(690), { spots: along }).tab, placePanel(page(690), { spots: along }).at], [true, { right: 587, bottom: 500 }]);
-  assert.deepEqual(placePanel(page(500), { spots: along }).at, { right: 418, bottom: 500 }, 'also in another window');
+  assert.deepEqual([placePanel(page(690), { spots: along }).tab, placePanel(page(690), { spots: along }).at], [true, { right: 586, bottom: 500 }]);
+  assert.deepEqual(placePanel(page(500), { spots: along }).at, { right: 417, bottom: 500 }, 'also in another window');
   assert.deepEqual(placePanel(page(690), { spots: along, open: true }), placePanel(page(690), { open: true }), 'its list opens in the corner');
   const away = placePanel(page(690), { spots: { button: { right: 300, bottom: 500, tab: false } } });
   assert.deepEqual([!!away.tab, away.at, away.mine], [false, { right: 300, bottom: 500, tab: false }, true]);
@@ -58,7 +58,7 @@ test('where X is laid out from right to left, everything is on the other side', 
   const turned = (p) => ({ ...p, rtl: true, posts: p.posts && { left: p.vw - p.posts.right, right: p.vw - p.posts.left } });
   for (const vw of Object.keys(X).map(Number)) {
     const [ltr, rtl] = [placePanel(page(vw)), placePanel(turned(page(vw)))];
-    const width = ltr.width || (ltr.tab ? 18 : WIDTH[ltr.size]);
+    const width = ltr.width || (ltr.tab ? 17 : WIDTH[ltr.size]);
     assert.deepEqual({ ...rtl, at: null }, { ...ltr, at: null }, vw);
     assert.deepEqual(rtl.at, { right: vw - (ltr.at || { right: 24 }).right - width, bottom: (ltr.at || { bottom: 144 }).bottom }, vw);
   }

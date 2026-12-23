@@ -422,8 +422,8 @@
   // Measured on x.com, the same at every window size: what is in a post ends 17px before the edges of X's column (an
   // avatar's ring, which takes clicks, 15px), and X's menu ends 8px before the column.
   const POST_MARGIN = 17;
-  const TAB_WIDTH = 18; // as in content.css
-  const TAB_INSIDE = 14; // how much of it is over the column
+  const TAB_WIDTH = 17; // as in content.css
+  const TAB_INSIDE = 15; // how much of it is over the column
   const TAB_BOTTOM = 32; // clear of where browsers show a link's address
   const TAB_CATCH = 40; // a tab dropped this close to its strip goes back into it
   const LIST_BOTTOM = 84; // the opened list stays clear of a message under it
