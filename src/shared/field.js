@@ -95,24 +95,26 @@
    * Fit share, competition exponent and Premium factor to the stored rows.
    * @param F  (ageMin, followers) => cumulative fraction of lifetime views, (0, 1]
    * @param S  settings: { replyShare, competitionExp, premiumCompetitionFactor, competitionK }
+   * @param without  a Set of ids to leave out
    * A generator, for a page to do it a little at a time (U.finish).
    */
-  function* fitSteps(store, F, S) {
+  function* fitSteps(store, F, S, without = new Set()) {
     const K = S.competitionK;
     const s0 = S.replyShare;
     const a0 = S.competitionExp;
     const p0 = S.premiumCompetitionFactor;
     const fallback = (n) => ({ method: 'default', share: s0, exponent: a0, premiumFactor: p0, K, n, rmse: null });
 
-    const vals = store ? Object.values(store) : [];
-    const ys = new Float64Array(vals.length);
-    const ns = new Float64Array(vals.length);
-    const ps = new Uint8Array(vals.length);
+    const ids = Object.keys(store || {});
+    const ys = new Float64Array(ids.length);
+    const ns = new Float64Array(ids.length);
+    const ps = new Uint8Array(ids.length);
     let n = 0;
     let nPrem = 0; // Premium rows with someone ahead: the only ones that say anything about p
     let seen = 0;
-    for (const r of vals) {
-      if (++seen % 2000 === 0) yield;
+    for (const id of ids) {
+      if (++seen % 500 === 0) yield;
+      const r = without.has(id) ? null : store[id];
       if (!r || !(r.rv > 0) || !(r.ra > 0) || !(r.d >= 0) || !finite(r.v) || r.v < 0) continue;
       const fa = F(r.ra, r.rf);
       if (!(fa > 0)) continue;
@@ -187,7 +189,7 @@
       rmse: Math.sqrt(best.sse / n),
     };
   }
-  const fit = (store, F, S) => U.finish(fitSteps(store, F, S));
+  const fit = (...args) => U.finish(fitSteps(...args));
 
   /** Compact view of a fit result for storage/display; safe on null. */
   function summary(model) {

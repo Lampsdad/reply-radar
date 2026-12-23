@@ -7,7 +7,7 @@
   const ext = globalThis.browser ?? globalThis.chrome;
   const NS = globalThis.Clout;
   const {
-    settings: Settings, parser: Parser, scoring: Scoring, learn: Learn, dom: Dom, ui: UI,
+    util: U, settings: Settings, parser: Parser, scoring: Scoring, learn: Learn, dom: Dom, ui: UI,
     curves: Curves, field: Field, relevance: Relevance, coach: Coach,
   } = NS;
 
@@ -153,41 +153,29 @@
   let refitTimer = 0;
   function scheduleRefit(delay = 3000) {
     clearTimeout(refitTimer);
-    refitTimer = setTimeout(refit, delay);
+    refitTimer = setTimeout(() => refit(), delay);
   }
   // With a lot of data a fit takes half a second, which would freeze the page. So it is done in slices, and X gets
   // its turn in between. One that is asked for meanwhile comes after it, or a busy page would never finish any.
-  const FIT_SLICE_MS = 12;
+  const FIT_PAUSE_MS = 12;
   let fitting = false;
   let refitAgain = false;
-  function refit() {
+  async function refit(pause = FIT_PAUSE_MS) {
     refitTimer = 0;
     if (fitting) {
       refitAgain = true;
       return;
     }
     fitting = true;
-    let steps;
-    const slice = () => {
-      try {
-        steps = steps || Learn.fitSteps(mine(), state.settings);
-        const until = performance.now() + FIT_SLICE_MS;
-        let step;
-        do step = steps.next(); while (!step.done && performance.now() < until);
-        if (!step.done) {
-          setTimeout(slice, FIT_SLICE_MS);
-          return;
-        }
-        state.models = step.value;
-      } catch (err) {
-        console.debug('[Reply Radar] refit failed', err);
-      }
-      fitting = false;
-      repaintAll();
-      if (refitAgain) scheduleRefit();
-      refitAgain = false;
-    };
-    slice();
+    try {
+      state.models = await U.paced(Learn.fitSteps(mine(), state.settings), pause);
+    } catch (err) {
+      console.debug('[Reply Radar] fit failed', err);
+    }
+    fitting = false;
+    repaintAll();
+    if (refitAgain) scheduleRefit();
+    refitAgain = false;
   }
 
   // --------------------------------------------- bridge from the page hook --
@@ -400,7 +388,7 @@
   let nicheMatch = { list: null, match: null };
   function onYourTopic(t) {
     const S = state.settings;
-    if (nicheMatch.list !== S.nicheKeywords) nicheMatch = { list: S.nicheKeywords, match: NS.util.keywordMatcher(S.nicheKeywords) };
+    if (nicheMatch.list !== S.nicheKeywords) nicheMatch = { list: S.nicheKeywords, match: U.keywordMatcher(S.nicheKeywords) };
     if (nicheMatch.match.size && nicheMatch.match(t.text || '').length) return true;
     return S.topicFocus !== 'off' && NS.topic.classifyText(t.text || '', t.linkDomains).p >= 0.5;
   }
@@ -659,7 +647,7 @@
     const key = String(handle || '').toLowerCase();
     const a = ownGet(D.authorStats, key);
     if (!a || !(a.replyBacks || []).length) return D.authorStats;
-    const replyBacks = a.replyBacks.filter((id) => (NS.util.snowflakeTime(id) || Infinity) < at);
+    const replyBacks = a.replyBacks.filter((id) => (U.snowflakeTime(id) || Infinity) < at);
     return Object.assign(Object.create(null), D.authorStats, { [key]: { ...a, replyBacks } });
   }
 
@@ -1016,7 +1004,7 @@
   // post, or an old post of yours shown above a new reply in its thread, is older than the rest
   // of its page; the median ignores it, where the oldest post would end the catch-up at once.
   function catchupPosition(times) {
-    const at = NS.util.median(times);
+    const at = U.median(times);
     if (catchup.oldest == null || at < catchup.oldest) catchup.oldest = at;
   }
 
@@ -1376,7 +1364,7 @@
       timers.intervals.push(
         setInterval(scheduleRender, RESCORE_INTERVAL_MS),
         setInterval(updatePanel, PANEL_INTERVAL_MS),
-        setInterval(refit, REFIT_INTERVAL_MS),
+        setInterval(() => refit(), REFIT_INTERVAL_MS),
       );
       // A background tab skips the panel, so bring it up to date (or say the extension was updated) on return.
       window.addEventListener('pagehide', importLeft);
@@ -1476,6 +1464,16 @@
 
   // ------------------------------------------------------------------ boot --
 
+  // The first posts scored take much longer than the rest, since the browser only then prepares the patterns that
+  // are looked for in them. So it does that by itself, not in one go with the posts on the page.
+  function* warmUp() {
+    const c = ctx();
+    for (let i = 0; i < 3; i++) {
+      Scoring.scoreTweet({ id: '1', handle: 'x', text: 'What do you think?', createdAt: c.now - 36e5, capturedAt: c.now, views: 1000, followers: 1000 }, c);
+      yield;
+    }
+  }
+
   (async function boot() {
     let data = {};
     if (alive()) {
@@ -1498,11 +1496,8 @@
     }
     tagEntries();
     refreshReplied();
-    try {
-      state.models = Learn.fitAll(mine(), state.settings);
-    } catch (err) {
-      console.debug('[Reply Radar] initial fit failed', err);
-    }
+    await refit(0); // the scores need it: without a pause, but X still gets its turn
+    await U.paced(warmUp()).catch(() => {});
     state.ready = true;
     takeIn();
     startDom();

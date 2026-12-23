@@ -127,10 +127,14 @@
   function* analyzeSteps(log, { followerLog = [], nicheKeywords = [], now = Date.now(), useLearning = true, curveF, topic = false } = {}) {
     const all = Object.values(log || {}).filter((e) => e && valid(e.createdAt) && e.createdAt <= now);
     const recent = all.filter((e) => now - e.createdAt <= WINDOW);
-    const rows = recent.map((e) => {
+    const rows = [];
+    for (const [i, e] of recent.entries()) {
+      if (i % 200 === 199) yield;
+      if (e.kind !== 'post' && e.kind !== 'quote') continue;
       const f = followersAt(e, followerLog);
-      return { e, m: observation(e, now, { curveF, followers: f }), f };
-    }).filter((r) => r.m && (r.e.kind === 'post' || r.e.kind === 'quote'));
+      const m = observation(e, now, { curveF, followers: f });
+      if (m) rows.push({ e, m, f });
+    }
     const normalized = rows.length > 0 && rows.every((r) => r.f > 0);
     rows.forEach((r) => { r.y = Math.log(r.m.views + 1) - (normalized ? Math.log(r.f) : 0); });
     yield;

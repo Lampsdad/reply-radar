@@ -111,3 +111,27 @@ test('keywords in scripts without spaces match inside a sentence', () => {
   }
   assert.ok(!finds('面包', '我喜欢咖啡'));
 });
+
+test('long work can be done in slices, with the page having its turn in between', async (t) => {
+  t.after(() => delete globalThis.document);
+  const work = function* (n) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const until = performance.now() + 2;
+      while (performance.now() < until);
+      sum += i;
+      yield;
+    }
+    return sum;
+  };
+  for (const [pause, hidden] of [[0, false], [3, false], [3, true]]) {
+    globalThis.document = { hidden };
+    let turns = 0;
+    const timer = setInterval(() => turns++, 1);
+    t.after(() => clearInterval(timer));
+    assert.equal(await U.paced(work(40), pause), 780);
+    assert.ok(turns >= 3, `${turns} turns`);
+  }
+  assert.equal(await U.paced(work(0)), 0);
+  await assert.rejects(U.paced((function* () { yield; throw new Error('broken'); })()), /broken/);
+});

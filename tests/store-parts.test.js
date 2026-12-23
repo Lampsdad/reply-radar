@@ -109,10 +109,12 @@ function oldData() {
 /** The timers, with what the store waits after opening made short. */
 async function hurried(fn) {
   const real = globalThis.setTimeout;
-  globalThis.setTimeout = (f, ms, ...args) => real(f, ms === 3000 ? 20 : ms, ...args);
+  globalThis.setTimeout = (f, ms, ...args) => real(f, ms >= 3000 && ms < 20000 ? ms / 150 : ms, ...args);
   try { await fn(); } finally { globalThis.setTimeout = real; }
 }
 const inParts = (b) => ['replyLog', 'authorStats', 'relevance'].every((k) => b.db[k] === null && Data.partNames(k).every((n) => typeof b.db[n] === 'string'));
+/** Until everything is converted; how long that takes depends on how busy the machine is. */
+const converted = async (b) => { for (let i = 0; i < 200 && !inParts(b); i++) await wait(20); await b.quiet(); };
 
 test('data of older versions is converted once, whichever tab does it, with what is saved meanwhile', () => hurried(async () => {
   const b = makeWorld(11);
@@ -120,7 +122,8 @@ test('data of older versions is converted once, whichever tab does it, with what
   const tabs = [await openSplitTab(b), await openSplitTab(b), await openSplitTab(b)];
   for (const t of tabs) assert.deepEqual(holds(t), oldData());
   tabs.forEach((t, i) => { count(t, 'h5'); logReply(t, 'new' + i); });
-  await wait(300);
+  await converted(b);
+  await Promise.all(tabs.map((t) => t.flush()));
   await b.quiet();
   assert.ok(inParts(b));
   const expected = oldData();
@@ -144,8 +147,7 @@ test('a conversion that is cut off leaves every dataset whole, and goes on the n
     b.listeners.length = 0;
     const next = await openSplitTab({ ...b, locks: makeBrowser('chrome').locks });
     assert.deepEqual(holds(next), oldData());
-    await wait(150);
-    await b.quiet();
+    await converted(b);
     assert.ok(inParts(b));
     assert.deepEqual(stored(b), oldData());
   }
@@ -155,15 +157,13 @@ test('what a tab still running an older version saves is taken in', () => hurrie
   const b = makeWorld(31, { slow: 2 });
   Object.assign(b.db, oldData());
   const tab = await openSplitTab(b);
-  await wait(100);
-  await b.quiet();
+  await converted(b);
   assert.ok(inParts(b));
   // It reads the null as an empty dataset, adds its edits and writes that back.
   await b.storage.set({ replyLog: { late: { id: 'late' }, r3: { id: 'r3', n: 3, replyBack: true } }, __rrWriter: { tab: 'old', seq: 9, keys: ['replyLog'] } });
   await b.quiet();
   assert.equal(tab.data.replyLog.late.id, 'late');
-  await wait(100);
-  await b.quiet();
+  await converted(b);
   assert.ok(inParts(b));
   const expected = oldData();
   expected.replyLog.late = { id: 'late' };

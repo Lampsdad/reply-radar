@@ -15,6 +15,7 @@
 (function (root) {
   'use strict';
   const NS = (root.Clout = root.Clout || {});
+  const U = NS.util;
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
   const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -79,9 +80,11 @@
       return {};
     }
   }
-  function join(key, texts) {
+  // A generator, for a page to do it a little at a time (U.paced).
+  function* joinSteps(key, texts) {
     const out = key === 'relevance' ? { pos: {}, neg: {}, bg: {}, authors: {} } : {};
     for (const text of texts) {
+      yield;
       const part = parse(text);
       if (key !== 'relevance') fill(out, part);
       else for (const k of Object.keys(part)) {
@@ -91,34 +94,41 @@
     }
     return out;
   }
+  const join = (key, texts) => U.finish(joinSteps(key, texts));
 
   /**
    * The parts called `names` of a dataset, as text: { [storage key]: text }. `strays` are the parts that entries in
-   * `value` belong to but that aren't in `names`.
+   * `value` belong to but that aren't in `names`. A generator like joinSteps.
    */
-  function texts(key, value, names = ALL[key]) {
+  function* textsSteps(key, value, names = ALL[key]) {
     const parts = new Map(names.map((n) => [n, {}]));
     const strays = new Set();
-    const place = (group, table, from) => {
+    let placed = 0;
+    function* place(group, table, from) {
       for (const id of Object.keys(from)) {
+        if (++placed % 500 === 0) yield;
         const name = partOf(group, id);
         const part = parts.get(name);
         if (!part) strays.add(name);
         else (table ? part[table] || (part[table] = {}) : part)[id] = from[id];
       }
-    };
-    if (key !== 'relevance') place(key, null, value);
+    }
+    if (key !== 'relevance') yield* place(key, null, value);
     else for (const [k, v] of Object.entries(value)) {
-      if (own(TABLES, k)) { if (isObj(v)) place(TABLES[k], k, v); }
+      if (own(TABLES, k)) { if (isObj(v)) yield* place(TABLES[k], k, v); }
       else if (own(LISTS, k)) {
         if (parts.has(LISTS[k])) parts.get(LISTS[k])[k] = v;
         else if (v) strays.add(LISTS[k]);
       } else if (parts.has(TOTALS)) parts.get(TOTALS)[k] = v;
     }
     const out = {};
-    for (const [name, part] of parts) out[name] = JSON.stringify(part);
+    for (const [name, part] of parts) {
+      out[name] = JSON.stringify(part);
+      yield;
+    }
     return { texts: out, strays: [...strays] };
   }
+  const texts = (...args) => U.finish(textsSteps(...args));
 
   /** Replace the entries of the parts called `names` in a whole dataset by those in `fresh`. Mutates `whole`. */
   function put(key, whole, fresh, names) {
@@ -213,13 +223,14 @@
   // ---------------------------------------------------- reading and writing --
 
   /** One dataset out of what storage.get returned, or undefined if nothing of it is stored there. */
-  function read(got, key) {
+  function* readSteps(got, key) {
     if (!isSplit(key)) return got[key] ?? undefined;
     const found = ALL[key].filter((n) => typeof got[n] === 'string').map((n) => got[n]);
-    const now = found.length ? join(key, found) : undefined;
+    const now = found.length ? yield* joinSteps(key, found) : undefined;
     if (!isObj(got[key])) return now;
     return now ? absorb(key, now, got[key]) : got[key];
   }
+  const read = (got, key) => U.finish(readSteps(got, key));
 
   /**
    * What is stored under these names, whole datasets included. Like storage.get, without the ones that aren't there.
@@ -266,6 +277,6 @@
     await ext.storage.local.set({ ...toStorage(values), ...Object.fromEntries(late.map(([name]) => [name, null])) });
   }
 
-  NS.data = { isSplit, partNames, partsFor, keyOf, join, texts, put, absorb, read, get, pick, wholeOf, toStorage, replace };
+  NS.data = { isSplit, partNames, partsFor, keyOf, join, texts, textsSteps, put, absorb, read, readSteps, get, pick, wholeOf, toStorage, replace };
   if (typeof module === 'object' && module.exports) module.exports = NS.data;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

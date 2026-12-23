@@ -11,10 +11,10 @@ const base = Date.UTC(2026, 9, 24, 12);
 const LINK_KEY = 'a1b2c3d4e5f6a7b8c9d0e1f2';
 
 // trusted: an import or catch-up link carries the one-time key the extension saved before opening it.
-async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/home', hash = '', settings = {}, trusted = true, account = null, viewer = null } = {}) {
+async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/home', hash = '', settings = {}, trusted = true, account = null, viewer = null, step = 0 } = {}) {
   if (trusted && hash.startsWith('#rr-')) hash += '&k=' + LINK_KEY;
   let now = base;
-  const clock = { t: 0, step: 0, turns: 0 }; // performance.now(), which goes on by `step` each time it is read; timers run
+  const clock = { t: 0, step, turns: 0 }; // performance.now(), which goes on by `step` each time it is read; timers run
   const listeners = {};
   let store;
   let onChanged;
@@ -943,14 +943,29 @@ for (const namespace of ['chrome', 'browser']) {
     b.learn.fitSteps = (...args) => { fits++; return fitSteps(...args); };
     b.changed({ curveTracks: { newValue: {} }, threadObs: { newValue: {} } }); // "Reset models"
     b.runTimers();
+    await b.settle();
     assert.equal(fits, 1);
     b.changed({ threadObs: { newValue: {} } }); // an import
     b.runTimers();
+    await b.settle();
     assert.equal(fits, 2);
     // An X tab's routine flush of the same keys carries the writer key: no refit.
     b.changed({ __rrWriter: { newValue: { tab: 'other', seq: 1, keys: ['curveTracks'] } }, curveTracks: { newValue: {} } });
     b.runTimers();
     assert.equal(fits, 2);
+  });
+
+  test('opening X fits the models a little at a time too, and nothing is scored before they are there', async () => {
+    const b = await browser({}, { step: 5 });
+    b.ingest([F.tweet({ id: F.idAt(base - 6e4), author: other, text: 'hello there', views: 500 })], 'HomeTimeline');
+    let turns = 0;
+    while (!b.panel.applied.length && turns < 200) {
+      turns++;
+      b.runOnce();
+      await b.settle();
+    }
+    assert.ok(turns > 3 && turns < 200, `ready after ${turns} turns`);
+    assert.deepEqual(Object.keys(b.data.authorStats), ['writer'], 'what X sent meanwhile was kept');
   });
 
   test('fitting the models leaves the page its turn, and one asked for meanwhile comes after it', async () => {
@@ -979,7 +994,10 @@ for (const namespace of ['chrome', 'browser']) {
     };
     b.clock.step = 5; // a few steps fill a slice
     reset();
-    b.runTimers();
+    for (let i = 0; i < 3; i++) { // the second starts once the first has ended
+      b.runTimers();
+      await b.settle();
+    }
     assert.deepEqual(log, ['start', 'asked', 'done', 'start', 'done']);
     assert.ok(inTurn.size > 6 && Math.max(...inTurn.values()) <= 3, `${[...inTurn.values()]} steps at once`);
   });

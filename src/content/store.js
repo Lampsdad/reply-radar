@@ -19,6 +19,7 @@
   // Firefox's browser namespace provides promises; older Chromium uses chrome.
   const ext = globalThis.browser ?? globalThis.chrome;
   const NS = (root.Clout = root.Clout || {});
+  const U = NS.util;
   const Data = NS.data;
   const Edits = NS.edits;
 
@@ -104,7 +105,9 @@
 
   // About how much text one write moves. It bounds how long a write can hold up a page, this one's or another tab's.
   const WRITE_CHARS = 250000;
-  const CONVERT_AFTER_MS = 3000; // once the page has opened
+  // The old format is converted once the page has opened, a dataset at a time: the browser moves each in one go.
+  const CONVERT_AFTER_MS = 3000;
+  const CONVERT_EVERY_MS = 2000;
   const ADOPT_AFTER_MS = 3000; // how long another tab's edit may lie aside before this one makes it
 
   /**
@@ -145,25 +148,29 @@
     async function load() {
       let got = {};
       if (alive()) {
-        try { got = await ext.storage.local.get(null); } catch (_) { /* extension reloaded */ }
+        try {
+          // In the old format a dataset is one big object, so those come one by one, for X to have its turn in between.
+          for (const key of order) Object.assign(got, await ext.storage.local.get(key));
+          const names = order.some((k) => Data.isSplit(k) && got[k] != null) && order.filter(Data.isSplit).flatMap(Data.partNames);
+          Object.assign(got, await ext.storage.local.get(names || null));
+        } catch (_) { /* extension reloaded */ }
       }
       for (const key of order) {
-        data[key] = Data.read(got, key) ?? initial(key);
+        data[key] = (await U.paced(Data.readSteps(got, key))) ?? initial(key);
         for (const e of pending[key] || []) e.fn(data[key]);
         if (Data.isSplit(key) && got[key] != null) convertSoon(key);
       }
       measure(got, Object.keys(got));
       const missed = early;
       early = null;
-      clearAside(Object.keys(got).filter((n) => Edits.isLate(n) && !got[n]));
-      adoptLate(Edits.lateIn(got));
+      if (!old.size) takeLate(got); // else once everything is converted (pump)
       for (const changes of missed) applyChanges(changes); // at worst already in what was read
       return data;
     }
 
     function convertSoon(key) {
+      setTimeout(() => flush([key]), CONVERT_AFTER_MS + old.size * CONVERT_EVERY_MS);
       old.add(key);
-      setTimeout(() => flush([key]), CONVERT_AFTER_MS);
     }
 
     /**
@@ -220,6 +227,14 @@
         keys.add(key);
       }
       if (keys.size) flush([...keys]);
+    }
+
+    function takeLate(got) {
+      clearAside(Object.keys(got).filter((n) => Edits.isLate(n) && !got[n]));
+      adoptLate(Edits.lateIn(got));
+    }
+    async function lookForLate() {
+      try { takeLate(await ext.storage.local.get(null)); } catch (_) { /* extension reloaded */ }
     }
 
     /** The storage of an edit put aside has changed. */
@@ -280,7 +295,7 @@
           }
           if (since !== visit) return; // comeBack() has taken it from here
         }
-        old.delete(key);
+        if (old.delete(key) && !old.size) lookForLate();
         write = null;
         settle();
       }
@@ -290,7 +305,7 @@
     // Edits for one write, as far as they fit. One that touches a part another edit is still waiting to change waits
     // too: edits of the same entry stay in order.
     function take(key) {
-      const parts = new Set();
+      const parts = new Set(old.has(key) ? Data.partNames(key) : []); // converting takes all of them
       const held = new Set();
       const edits = [];
       const later = [];
@@ -332,13 +347,15 @@
           const out = {};
           for (const n of late) if (got[n]) out[n] = null; // made by this very write, or not at all
           if (split) {
-            const { texts, strays } = Data.texts(key, v, w.parts);
+            const { texts, strays } = await U.paced(Data.textsSteps(key, v, w.parts));
+            if (left() || w.dropped) return;
             if (strays.length) { // touched more than it said: start over with those parts too
               w.parts = [...w.parts, ...strays];
               continue;
             }
             for (const p of w.parts) if (texts[p] !== got[p]) out[p] = texts[p];
             measure(out, w.parts);
+            w.converts = convert;
             if (convert) out[key] = null;
           } else {
             out[key] = v;
@@ -399,6 +416,8 @@
       } else {
         for (const [key, names] of touched) {
           heard[key] = (heard[key] || 0) + 1;
+          // Nobody else has written to it since it was read, so all of it is here already.
+          if (mine && mine.converts && heard[key] === 1) continue;
           const lost = w ? [] : drop(key, (n) => (changes[n] ? changes[n].newValue ?? null : undefined));
           adopt(key, names, Object.fromEntries(names.map((n) => [n, changes[n].newValue])));
           // Parts that a reset left as they were are not in its change event, but unsaved edits of them were dropped.
