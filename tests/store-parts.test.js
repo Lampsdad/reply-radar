@@ -96,7 +96,7 @@ test('an edit that touches more than it named is still saved whole', async () =>
   same(b, tab);
 });
 
-// What versions up to 1.7.0 stored: one key per dataset.
+// What versions up to 1.6.1 stored: one key per dataset.
 function oldData() {
   const relevance = Relevance.empty();
   for (let i = 0; i < 40; i++) Relevance.add(relevance, ['word' + (i % 13)], i % 2 ? 'pos' : 'bg', i % 2 ? 'h' + i : null, 1);

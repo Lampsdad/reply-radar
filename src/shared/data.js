@@ -6,7 +6,7 @@
 // its id, so every tab and page finds it without an index, and a save reads and writes only the parts it changes.
 // A part is JSON text, which browsers copy several times faster than the same data as an object.
 //
-// Up to version 1.7.0 each dataset was one key ("replyLog") holding an object. That is still read, and the first
+// Up to version 1.6.1 each dataset was one key ("replyLog") holding an object. That is still read, and the first
 // write to the dataset (content/store.js) converts it: all its parts and a null in the old key in one storage.set,
 // which happens completely or not at all. A dataset left in the old key later on (by a tab still running the old
 // version) is merged into the parts the same way.
