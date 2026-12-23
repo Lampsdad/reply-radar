@@ -95,7 +95,7 @@
   // Other people's reply rankings need not transfer to this account. Compare
   // both field candidates with separately fitted reach weights in held-out
   // parent-thread folds. The weight learner's own CV sees training rows only.
-  function selectField(log, curve, candidate, S, now) {
+  function* selectField(log, curve, candidate, S, now) {
     if (candidate.method !== 'fitted') return candidate;
     const fallback = { ...candidate, method: 'default', share: S.replyShare,
       exponent: S.competitionExp, premiumFactor: S.premiumCompetitionFactor, rmse: null };
@@ -126,7 +126,7 @@
       let mass = 0;
       for (let fold = 0; fold < 5; fold++) {
         const training = rows[j].filter((_, i) => folds[i] !== fold);
-        const model = NS.weights.fit(training, { now });
+        const model = yield* NS.weights.fitSteps(training, { now });
         rows[j].forEach((row, i) => {
           if (folds[i] !== fold) return;
           const w = Math.pow(0.5, row.ageDays / 60);
@@ -160,7 +160,7 @@
     return cells;
   }
 
-  function followerModel(data, now) {
+  function* followerModel(data, now) {
     const replies = Object.values(data.replyLog || {})
       .filter((e) => e && e.createdAt && e.metrics)
       .map((e) => ({
@@ -170,34 +170,43 @@
     const ownPosts = Object.values(NS.reach.withLegacy(data))
       .filter((p) => p && p.createdAt && p.metrics)
       .map((p) => ({ c: p.createdAt, v: p.metrics.views || 0, o: p.metrics.observedAt }));
-    return NS.coach.followerAttribution({ followerLog: data.followerLog || [], replies, ownPosts, now });
+    return yield* NS.coach.followerSteps({ followerLog: data.followerLog || [], replies, ownPosts, now });
   }
 
-  /** Fit everything. `data` holds the stored datasets (see content/main.js). */
-  function fitAll(data, S, now = Date.now()) {
+  /**
+   * Fit everything. `data` holds the stored datasets (see content/main.js); they may change between the steps.
+   * A generator, for a page to do it a little at a time (U.finish).
+   */
+  function* fitSteps(data, S, now = Date.now()) {
     const models = emptyModels();
     if (S.useLearning) {
-      models.curve = NS.curves.fit(data.curveTracks || {}, { now, fallbackT: S.lifespanMin });
+      models.curve = yield* NS.curves.fitSteps(data.curveTracks || {}, { now, fallbackT: S.lifespanMin });
       // Exclude our own reply outcomes from the independently learned field;
       // otherwise they could leak into its held-out evaluation below.
       const ownIds = new Set(Object.keys(data.replyLog || {}));
       for (const e of Object.values(data.replyLog || {})) if (e && e.id) ownIds.add(String(e.id));
       const others = Object.fromEntries(Object.entries(data.threadObs || {}).filter(([id]) => !ownIds.has(id)));
-      const field = NS.field.fit(others, (age, f) => NS.curves.F(models.curve, age, f, S.lifespanMin), S);
-      models.field = selectField(data.replyLog, models.curve, field, S, now);
-      models.weights = NS.weights.fit(weightRows(data.replyLog, models, S, now), { now });
+      yield;
+      const field = yield* NS.field.fitSteps(others, (age, f) => NS.curves.F(models.curve, age, f, S.lifespanMin), S);
+      models.field = yield* selectField(data.replyLog, models.curve, field, S, now);
+      yield;
+      models.weights = yield* NS.weights.fitSteps(weightRows(data.replyLog, models, S, now), { now });
+      yield;
     }
     // Posts first read after 72h get a 24–72h reading estimated along the view curve (reach.observation).
     const curveF = (age, followers) => NS.curves.F(models.curve, age, followers, S.lifespanMin);
     const postOpts = { followerLog: data.followerLog || [], nicheKeywords: S.nicheKeywords, now, useLearning: S.useLearning, curveF, topic: S.topicFocus !== 'off' };
     const postLog = NS.reach.withLegacy(data);
-    models.posts = NS.reach.analyze(postLog, postOpts);
+    models.posts = yield* NS.reach.analyzeSteps(postLog, postOpts);
+    yield;
     models.quote = NS.reach.quoteModel(postLog, postOpts);
     models.explore = exploreCells(data.replyLog);
-    models.followers = followerModel(data, now);
+    yield;
+    models.followers = yield* followerModel(data, now);
     models.fittedAt = now;
     return models;
   }
+  const fitAll = (data, S, now) => U.finish(fitSteps(data, S, now));
 
   /**
    * How much better or worse than expected each settled reply did (ln actual/expected).
@@ -262,10 +271,10 @@
     return out;
   }
 
-  /** Keep the newest `max` entries of each account, so logging one never pushes out another's. Mutates `log`. */
-  function pruneLog(log, max = MAX_LOG) {
+  /** The ids beyond the newest `max` of each account, so logging one never pushes out another's. */
+  function excess(log, max = MAX_LOG) {
     const all = Object.keys(log);
-    if (all.length <= max) return log;
+    if (all.length <= max) return [];
     const accounts = new Map();
     for (const id of all) {
       const by = (log[id] && log[id].by) || '';
@@ -273,9 +282,12 @@
       accounts.get(by).push(id);
     }
     const at = (id) => (log[id] && log[id].createdAt) || 0;
-    for (const ids of accounts.values()) {
-      if (ids.length > max) for (const id of ids.sort((x, y) => at(y) - at(x)).slice(max)) delete log[id];
-    }
+    return [...accounts.values()].flatMap((ids) => (ids.length > max ? ids.sort((x, y) => at(y) - at(x)).slice(max) : []));
+  }
+
+  /** Drop what is beyond that limit. Mutates and returns `log`. */
+  function pruneLog(log, max) {
+    for (const id of excess(log, max)) delete log[id];
     return log;
   }
 
@@ -499,8 +511,8 @@
   }
 
   NS.learn = {
-    fitAll, emptyModels, baseLog, residuals, coaching, cellOf, forAccount, ofOthers,
-    mergeReply, pruneLog, insights, isSettled, spearman, cleanBackup,
+    fitAll, fitSteps, emptyModels, baseLog, residuals, coaching, cellOf, forAccount, ofOthers,
+    mergeReply, excess, pruneLog, insights, isSettled, spearman, cleanBackup,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.learn;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

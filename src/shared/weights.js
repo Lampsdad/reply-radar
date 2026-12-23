@@ -176,11 +176,12 @@
 
   // Out-of-fold residuals: row i is held out in fold i % k and predicted by a
   // candidate trained on the other folds.
-  function crossValidate(train, data, k) {
+  function* crossValidate(train, data, k) {
     const res = new Array(data.length);
     for (let f = 0; f < k; f++) {
       const m = train(data.filter((_, i) => i % k !== f));
       for (let i = f; i < data.length; i += k) res[i] = data[i].y - predictRow(m, data[i]);
+      yield;
     }
     return res;
   }
@@ -189,8 +190,9 @@
    * Learn intercept + feature weights from your replies.
    * @param rows  Array<{ y, x: { [featureName]: value }, ageDays }>
    * @returns     model, same shape as defaultModel()
+   * A generator, for a page to do it a little at a time (U.finish).
    */
-  function fit(rows, opts = {}) {
+  function* fitSteps(rows, opts = {}) {
     // lambda*: ridge penalties pulling c toward 0 and β toward the priors, comparable
     // to that many full-weight replies. min*: replies needed to calibrate / fit all β.
     const {
@@ -213,7 +215,7 @@
     const resid = {};
     for (const name of METHODS) {
       if (name === 'fitted' && n < minFit) continue;
-      resid[name] = crossValidate(trainers[name], data, k);
+      resid[name] = yield* crossValidate(trainers[name], data, k);
       // Recency-weighted mean |residual|, matching the fit's objective so selection
       // follows recent behaviour when your account's performance drifts.
       model.cv[name] = weightedMeanAbs(resid[name], data);
@@ -236,6 +238,7 @@
     model.sigma = U.clamp(Math.sqrt((n * s2 + SIGMA_PRIOR_N) / (n + SIGMA_PRIOR_N)), 0.3, 2.5);
     return model;
   }
+  const fit = (rows, opts) => U.finish(fitSteps(rows, opts));
 
   // Features to evaluate: FEATURES, plus any custom ones a model was fitted
   // with (opts.features). A FEATURES weight missing from the model (e.g. a
@@ -277,6 +280,6 @@
     return out;
   }
 
-  NS.weights = { FEATURES, defaultModel, fit, predict, contributions, solve };
+  NS.weights = { FEATURES, defaultModel, fit, fitSteps, predict, contributions, solve };
   if (typeof module === 'object' && module.exports) module.exports = NS.weights;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

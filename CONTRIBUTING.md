@@ -45,6 +45,7 @@ The UI can also be checked without X: run `python3 -m http.server 8765` and open
 | `src/shared/coach.js` | Style/timing coaching, author schedules, follower attribution |
 | `src/shared/reach.js` | Original/quote comparisons, early signals, draft estimates and quote history |
 | `src/shared/learn.js` | Fits everything together; insights |
+| `src/shared/data.js` | How the data is laid out in the browser's storage: the big datasets are spread over many small keys, so that saving doesn't hold up X. Read and write them through it |
 | `src/content/store.js` | Storage that merges writes from several open X tabs |
 | `src/content/*` | Badges, tooltip, panel, copy-as-image (`snapshot.js`), page reading (`dom.js`) and data collection (`main.js`) |
 | `src/popup`, `src/options` | Popup and the insights page (one view per area) |
