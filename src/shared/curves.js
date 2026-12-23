@@ -170,18 +170,22 @@
     return true;
   }
 
-  /** Drop tracks older than maxAgeDays, then the oldest beyond `max`. Mutates and returns `tracks`. */
-  function prune(tracks, { max = 8000, maxAgeDays = 10, now = Date.now() } = {}) {
-    if (!tracks) return tracks;
+  /** The ids of tracks to drop: those older than maxAgeDays, then the oldest beyond `max`. */
+  function excess(tracks, { max = 8000, maxAgeDays = 10, now = Date.now() } = {}) {
     const cutoff = now - maxAgeDays * DAY_MS;
-    for (const id of Object.keys(tracks)) {
-      if (!(tracks[id] && tracks[id].c >= cutoff)) delete tracks[id];
+    const out = [];
+    const kept = [];
+    for (const id of Object.keys(tracks || {})) (tracks[id] && tracks[id].c >= cutoff ? kept : out).push(id);
+    if (kept.length > max) {
+      kept.sort((a, b) => tracks[a].c - tracks[b].c);
+      out.push(...kept.slice(0, kept.length - max));
     }
-    const ids = Object.keys(tracks);
-    if (ids.length > max) {
-      ids.sort((a, b) => tracks[a].c - tracks[b].c);
-      for (let i = 0; i < ids.length - max; i++) delete tracks[ids[i]];
-    }
+    return out;
+  }
+
+  /** Drop the tracks over the limits (excess). Mutates and returns `tracks`. */
+  function prune(tracks, limits) {
+    for (const id of excess(tracks, limits)) delete tracks[id];
     return tracks;
   }
 
@@ -484,6 +488,6 @@
     };
   }
 
-  NS.curves = { addSample, prune, fit, F, reachRate, defaultReachRate, project, summary, BUCKETS };
+  NS.curves = { addSample, excess, prune, fit, F, reachRate, defaultReachRate, project, summary, BUCKETS };
   if (typeof module === 'object' && module.exports) module.exports = NS.curves;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

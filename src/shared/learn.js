@@ -262,10 +262,10 @@
     return out;
   }
 
-  /** Keep the newest `max` entries of each account, so logging one never pushes out another's. Mutates `log`. */
-  function pruneLog(log, max = MAX_LOG) {
+  /** The ids beyond the newest `max` of each account, so logging one never pushes out another's. */
+  function excess(log, max = MAX_LOG) {
     const all = Object.keys(log);
-    if (all.length <= max) return log;
+    if (all.length <= max) return [];
     const accounts = new Map();
     for (const id of all) {
       const by = (log[id] && log[id].by) || '';
@@ -273,9 +273,12 @@
       accounts.get(by).push(id);
     }
     const at = (id) => (log[id] && log[id].createdAt) || 0;
-    for (const ids of accounts.values()) {
-      if (ids.length > max) for (const id of ids.sort((x, y) => at(y) - at(x)).slice(max)) delete log[id];
-    }
+    return [...accounts.values()].flatMap((ids) => (ids.length > max ? ids.sort((x, y) => at(y) - at(x)).slice(max) : []));
+  }
+
+  /** Drop what is beyond that limit. Mutates and returns `log`. */
+  function pruneLog(log, max) {
+    for (const id of excess(log, max)) delete log[id];
     return log;
   }
 
@@ -500,7 +503,7 @@
 
   NS.learn = {
     fitAll, emptyModels, baseLog, residuals, coaching, cellOf, forAccount, ofOthers,
-    mergeReply, pruneLog, insights, isSettled, spearman, cleanBackup,
+    mergeReply, excess, pruneLog, insights, isSettled, spearman, cleanBackup,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.learn;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

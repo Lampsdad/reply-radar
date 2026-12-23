@@ -56,11 +56,25 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), c);
   }
   // Like the real store, data is only filled in by load().
+  const Data = c.Clout.data;
+  const partsOf = (k, v) => (Data.isSplit(k) ? Data.texts(k, v).texts : {});
   c.Clout.store = { WRITER_KEY: '__rrWriter', createStore({ defaults }) {
     const data = {};
     store = { data, async load() { Object.assign(data, structuredClone({ ...defaults, ...initial })); },
-      mutate(k, fn) { fn(data[k]); }, flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, 
-      applyChanges(ch) { for (const k of Object.keys(ch)) if (k in defaults) data[k] = structuredClone(ch[k].newValue ?? defaults[k]); },
+      mutate(k, fn, ids) {
+        const before = partsOf(k, data[k]);
+        fn(data[k]);
+        // The real store saves only the parts of the entries an edit names: one it changes unnamed would be lost.
+        const named = ids && Data.isSplit(k) ? Data.partsFor(k, ids) : Object.keys(before);
+        const after = partsOf(k, data[k]);
+        for (const p of Object.keys(before)) if (before[p] !== after[p]) assert.ok(named.includes(p), `an edit of ${k} names what it changes`);
+      },
+      flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, 
+      applyChanges(ch) {
+        const changed = Object.keys(ch).filter((k) => k in defaults);
+        for (const k of changed) data[k] = structuredClone(ch[k].newValue ?? defaults[k]);
+        return new Set(changed);
+      },
       forget() { Object.assign(data, structuredClone(defaults)); } };
     return store;
   } };

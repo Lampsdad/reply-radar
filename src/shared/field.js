@@ -80,12 +80,15 @@
       if (old && !((row.t || 0) >= (old.t || 0))) continue; // keep the fresher capture
       store[row.id] = { rf: row.rf, rv: row.rv, ra: row.ra, rr: row.rr, d: row.d, v: row.v, p: row.p, t: row.t };
     }
-    const ids = Object.keys(store);
-    if (ids.length > max) {
-      ids.sort((x, y) => (store[x].t || 0) - (store[y].t || 0));
-      for (let i = 0; i < ids.length - max; i++) delete store[ids[i]];
-    }
+    for (const id of excess(store, { max })) delete store[id];
     return store;
+  }
+
+  /** The ids of the oldest captures beyond `max`; none until there are `slack` of them, since finding them means sorting all. */
+  function excess(store, { max = MAX_ROWS, slack = 0 } = {}) {
+    const ids = Object.keys(store);
+    if (ids.length <= max + slack) return [];
+    return ids.map((id) => [store[id].t || 0, id]).sort((x, y) => x[0] - y[0]).slice(0, ids.length - max).map((x) => x[1]);
   }
 
   /**
@@ -193,6 +196,6 @@
     };
   }
 
-  NS.field = { collect, merge, fit, summary };
+  NS.field = { collect, merge, excess, fit, summary };
   if (typeof module === 'object' && module.exports) module.exports = NS.field;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

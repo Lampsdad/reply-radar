@@ -56,14 +56,19 @@
   const BG_SAMPLE_RATE = 15; // 1 in 15 newly seen posts is a background example for the interest model
 
   const store = NS.store.createStore({
+    // What you'd miss comes first: when several are to be saved, that is the order.
     defaults: {
-      replyLog: {}, authorStats: {}, curveTracks: {}, threadObs: {},
-      followerLog: [], postLog: {}, myPosts: {}, relevance: Relevance.empty(),
+      replyLog: {}, relevance: Relevance.empty(), postLog: {}, followerLog: [], myPosts: {},
+      authorStats: {}, curveTracks: {}, threadObs: {},
     },
     // The logs you'd miss (a new reply, a vote) are flushed at once where they change; these are for the rest.
-    delays: { curveTracks: 30000, threadObs: 30000, authorStats: 30000, relevance: 10000, replyLog: 10000, postLog: 10000 },
+    delays: { curveTracks: 15000, threadObs: 15000, authorStats: 15000, relevance: 5000, replyLog: 5000, postLog: 5000 },
   });
   const D = store.data;
+  // Drop entries (ids as Data.partsFor takes them), each in an edit of its own.
+  const dropEntries = (key, ids, still = () => true) => {
+    for (const id of ids) store.mutate(key, (all) => { if (hasOwn(all, id) && still(all[id])) delete all[id]; }, [id]);
+  };
 
   // Read at document_start, before X's router runs, then dropped from the address so a reload
   // doesn't start again. The insights page and popup link here; see the catch-up section.
@@ -310,9 +315,9 @@
     const due = (was) => was !== by && (!was || was === mark);
     const keys = [];
     for (const key of ['replyLog', 'postLog']) {
-      if (!Object.values(D[key]).some((e) => e && due(e.by))) continue;
-      store.mutate(key, (log) => { for (const e of Object.values(log)) if (e && due(e.by)) e.by = by; });
-      keys.push(key);
+      const ids = Object.keys(D[key]).filter((id) => D[key][id] && due(D[key][id].by));
+      for (const id of ids) store.mutate(key, (log) => { if (log[id] && due(log[id].by)) log[id].by = by; }, [id]);
+      if (ids.length) keys.push(key);
     }
     if (D.followerLog.some((p) => Array.isArray(p) && due(p[2]))) {
       store.mutate('followerLog', (log) => { for (const p of log) if (Array.isArray(p) && due(p[2])) p[2] = by; });
@@ -351,11 +356,14 @@
     return a;
   }
 
-  function pruneAuthors(stats) {
+  function pruneAuthors() {
+    const stats = D.authorStats;
     const handles = Object.keys(stats);
     if (handles.length <= MAX_AUTHORS + 200) return;
-    handles.sort((a, b) => (stats[a].updatedAt || 0) - (stats[b].updatedAt || 0));
-    for (const h of handles.slice(0, handles.length - MAX_AUTHORS)) delete stats[h];
+    const at = (a) => (a && a.updatedAt) || 0;
+    const drop = handles.sort((a, b) => at(stats[a]) - at(stats[b])).slice(0, handles.length - MAX_AUTHORS);
+    const newest = at(stats[drop[drop.length - 1]]);
+    dropEntries('authorStats', drop, (a) => at(a) <= newest); // unless another tab has seen them since
   }
 
   // On your topic: one of your niche keywords is in the post or, with the optional AI and
@@ -428,7 +436,7 @@
       // The author answered one of your replies.
       const mine = t.inReplyToId && ownGet(D.replyLog, t.inReplyToId);
       if (mine && (mine.parentHandle || '').toLowerCase() === handleL && !mine.replyBack) {
-        store.mutate('replyLog', (log) => { if (log[mine.id]) log[mine.id].replyBack = true; });
+        store.mutate('replyLog', (log) => { if (log[mine.id]) log[mine.id].replyBack = true; }, [mine.id]);
         noteReplyBack(handleL, mine.id);
       }
       // The author replying to someone inside their own conversation: they engage with repliers.
@@ -443,75 +451,71 @@
 
     if (mineAt.length) catchupPosition(mineAt);
 
-    if (repliersSeen.length) {
+    for (const [postId, handleL] of repliersSeen) {
       store.mutate('postLog', (log) => {
-        for (const [postId, handleL] of repliersSeen) {
-          const e = ownGet(log, postId);
-          if (!e) continue;
-          e.repliers = e.repliers || [];
-          if (!e.repliers.includes(handleL) && e.repliers.length < MAX_REPLIERS) e.repliers.push(handleL);
-        }
-      });
+        const e = ownGet(log, postId);
+        if (!e) return;
+        e.repliers = e.repliers || [];
+        if (!e.repliers.includes(handleL) && e.repliers.length < MAX_REPLIERS) e.repliers.push(handleL);
+      }, [postId]);
     }
 
-    if (curveRecs.length) {
-      store.mutate('curveTracks', (tracks) => {
-        for (const t of curveRecs) Curves.addSample(tracks, t, now);
-        if (prune) Curves.prune(tracks, { now });
-      });
-    }
+    for (const t of curveRecs) store.mutate('curveTracks', (tracks) => { Curves.addSample(tracks, t, now); }, [t.id]);
+    if (prune) dropEntries('curveTracks', Curves.excess(D.curveTracks, { now }));
 
     // A root post cached long ago has stale views relative to its replies, so only use recent ones.
     const rows = Field.collect(batch, (id) => {
       const root = state.cache.get(id);
       return root && now - root.capturedAt < 10 * 60000 ? root : undefined;
     });
-    if (rows.length) store.mutate('threadObs', (s) => Field.merge(s, rows));
+    for (const row of rows) store.mutate('threadObs', (s) => { Field.merge(s, [row], { max: Infinity }); }, [row.id]);
+    if (rows.length) dropEntries('threadObs', Field.excess(D.threadObs, { slack: 200 }));
 
-    if (fresh.length || engaged.length) {
+    for (const t of fresh) {
       store.mutate('authorStats', (stats) => {
-        for (const t of fresh) {
-          const a = touchAuthor(stats, t.handleL, now);
-          const info = t.author;
-          a.handle = info.handle;
-          if (info.name) a.name = info.name;
-          if (info.followers != null) a.followers = info.followers;
-          if (info.tier !== undefined) {
-            a.tier = info.tier;
-            a.tierLabel = info.tierLabel;
-          }
-          // Remembered per author (in storage) so reloads and other tabs don't count a post twice.
-          a.recent = a.recent || [];
-          if (a.recent.includes(t.id)) continue;
-          a.recent.push(t.id);
-          a.n = (a.n || 0) + 1; // posts seen, and how many were on your topic
-          if (info.onTopic) a.nTopic = (a.nTopic || 0) + 1;
-          if (a.recent.length > RECENT_PER_AUTHOR) a.recent.splice(0, a.recent.length - RECENT_PER_AUTHOR);
-          const hour = new Date(t.createdAt).getUTCHours();
-          a.hours = a.hours || {};
-          a.hours[hour] = (a.hours[hour] || 0) + 1;
+        const a = touchAuthor(stats, t.handleL, now);
+        const info = t.author;
+        a.handle = info.handle;
+        if (info.name) a.name = info.name;
+        if (info.followers != null) a.followers = info.followers;
+        if (info.tier !== undefined) {
+          a.tier = info.tier;
+          a.tierLabel = info.tierLabel;
         }
-        for (const [handleL, convId] of engaged) {
-          const a = touchAuthor(stats, handleL, now);
-          a.convos = [...new Set([...(a.convos || []), convId])].slice(-5);
-        }
-        pruneAuthors(stats);
-      });
+        // Remembered per author (in storage) so reloads and other tabs don't count a post twice.
+        a.recent = a.recent || [];
+        if (a.recent.includes(t.id)) return;
+        a.recent.push(t.id);
+        a.n = (a.n || 0) + 1; // posts seen, and how many were on your topic
+        if (info.onTopic) a.nTopic = (a.nTopic || 0) + 1;
+        if (a.recent.length > RECENT_PER_AUTHOR) a.recent.splice(0, a.recent.length - RECENT_PER_AUTHOR);
+        const hour = new Date(t.createdAt).getUTCHours();
+        a.hours = a.hours || {};
+        a.hours[hour] = (a.hours[hour] || 0) + 1;
+      }, [t.handleL]);
     }
+    for (const [handleL, convId] of engaged) {
+      store.mutate('authorStats', (stats) => {
+        const a = touchAuthor(stats, handleL, now);
+        a.convos = [...new Set([...(a.convos || []), convId])].slice(-5);
+      }, [handleL]);
+    }
+    if (fresh.length || engaged.length) pruneAuthors();
 
     const background = fresh.filter((t) => hashId(t.id) % BG_SAMPLE_RATE === 0);
     if (background.length && state.settings.useRelevance) {
-      const docs = background.map((t) => [t.id, Relevance.tokenize(t.text)]);
-      store.mutate('relevance', (m) => {
-        m.bgIds = m.bgIds || [];
-        for (const [id, tokens] of docs) {
-          if (m.bgIds.includes(id)) continue; // already sampled in another tab or session
+      for (const { id, text } of background) {
+        const words = Relevance.tokenize(text);
+        store.mutate('relevance', (m) => {
+          m.bgIds = m.bgIds || [];
+          if (m.bgIds.includes(id)) return; // already sampled in another tab or session
           m.bgIds.push(id);
-          Relevance.add(m, tokens, 'bg');
-        }
-        if (m.bgIds.length > MAX_BG_IDS) m.bgIds.splice(0, m.bgIds.length - MAX_BG_IDS);
-        if (prune) Relevance.prune(m);
-      });
+          Relevance.add(m, words, 'bg');
+          if (m.bgIds.length > MAX_BG_IDS) m.bgIds.splice(0, m.bgIds.length - MAX_BG_IDS);
+        }, { words, lists: ['bgIds'] });
+      }
+      const over = prune ? Relevance.excess(D.relevance) : null;
+      if (over && (over.words.length || over.handles.length)) store.mutate('relevance', (m) => { Relevance.drop(m, over); }, over);
     }
     if (state.seen.size > MAX_SEEN) {
       let drop = state.seen.size - MAX_SEEN + 2000;
@@ -532,7 +536,7 @@
     store.mutate('authorStats', (stats) => {
       const a = touchAuthor(stats, handleL, now);
       a.replyBacks = [...new Set([...(a.replyBacks || []), replyId])].slice(-10);
-    });
+    }, [handleL]);
   }
 
   /** "X liked your reply" in the notifications feed, where X is the author you replied to. */
@@ -544,7 +548,7 @@
         const e = ownGet(D.replyLog, id);
         const parentL = e && (e.parentHandle || '').toLowerCase();
         if (!e || e.authorLiked || !from.has(parentL)) continue;
-        store.mutate('replyLog', (log) => { if (log[id]) log[id].authorLiked = true; });
+        store.mutate('replyLog', (log) => { if (log[id]) log[id].authorLiked = true; }, [id]);
         noteReplyBack(parentL, id);
       }
     }
@@ -583,12 +587,10 @@
         m.posIds.push(id);
         if (m.posIds.length > MAX_POS_IDS) m.posIds.splice(0, m.posIds.length - MAX_POS_IDS);
         Relevance.add(m, tokens, 'pos', parent.handle, 1);
-      });
+      }, { words: tokens, handles: [Relevance.handleKey(parent.handle)], lists: ['posIds'] });
     }
-    store.mutate('replyLog', (log) => {
-      log[t.id] = Learn.mergeReply(log[t.id], patch);
-      Learn.pruneLog(log);
-    });
+    store.mutate('replyLog', (log) => { log[t.id] = Learn.mergeReply(log[t.id], patch); }, [t.id]);
+    dropEntries('replyLog', Learn.excess(D.replyLog));
     if (patch.parentId) state.replied.add(patch.parentId);
     if (!prev || patch.snapshot) {
       // The first capture (snapshot, interest signal) is never retaken: save it
@@ -716,8 +718,8 @@
       e.samples = e.samples || [];
       if (sample) addPostSample(e.samples, sample);
       log[t.id] = e;
-      Learn.pruneLog(log, MAX_MY_POSTS);
-    });
+    }, [t.id]);
+    dropEntries('postLog', Learn.excess(D.postLog, MAX_MY_POSTS));
   }
 
   /** A follow-up post in your own thread. */
@@ -730,7 +732,7 @@
       e.threadIds = e.threadIds || [];
       if (!e.threadIds.includes(t.id) && e.threadIds.length < MAX_REPLIERS) e.threadIds.push(t.id);
       e.threadLen = e.threadIds.length;
-    });
+    }, [rootId]);
   }
 
   /** You answered a commenter under one of your own posts. */
@@ -745,7 +747,7 @@
       if (e.engagedIds.length < MAX_REPLIERS) e.engagedIds.push(t.id);
       const mins = Math.max(0, (t.createdAt - e.createdAt) / 60000);
       e.firstEngageMin = e.firstEngageMin == null ? mins : Math.min(e.firstEngageMin, mins);
-    });
+    }, [rootId]);
   }
 
   // -------------------------------------------------------------- feedback --
@@ -782,13 +784,15 @@
       } else {
         delete m.fb[id];
       }
-      const ids = Object.keys(m.fb);
-      if (ids.length > MAX_FEEDBACK) {
-        ids.sort((a, b) => m.fb[a].t - m.fb[b].t);
-        for (const k of ids.slice(0, ids.length - MAX_FEEDBACK)) delete m.fb[k];
-      }
+    }, {
+      votes: [id],
+      words: [...(prev ? prev.tok || [] : []), ...(entry ? entry.tok : [])],
+      handles: [prev, entry].map((e) => e && Relevance.handleKey(e.h)),
     });
-    store.flush(['relevance']); // a vote shouldn't wait out the 10s relevance delay
+    const { fb } = D.relevance;
+    const votes = Object.keys(fb).length > MAX_FEEDBACK ? Object.keys(fb).sort((a, b) => fb[b].t - fb[a].t).slice(MAX_FEEDBACK) : [];
+    if (votes.length) store.mutate('relevance', (m) => { for (const k of votes) if (m.fb) delete m.fb[k]; }, { votes });
+    store.flush(['relevance']); // a vote shouldn't wait out the relevance delay
     repaintAll();
   }
 
@@ -1371,7 +1375,7 @@
   ext.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local') return;
     const held = holdUi();
-    store.applyChanges(changes);
+    const changed = store.applyChanges(changes); // the datasets
     // Nothing but "Delete everything" removes these two.
     const deleted = [NS.store.WRITER_KEY, 'onboarding'].some((k) => changes[k] && changes[k].newValue == null);
     if (deleted) {
@@ -1409,7 +1413,7 @@
     }
     // A restored backup may be from before entries named their account: they are the restored account's, not
     // that of the next one you switch to.
-    if (!changes[NS.store.WRITER_KEY] && (changes.replyLog || changes.postLog || changes.followerLog)) tagEntries();
+    if (!changes[NS.store.WRITER_KEY] && ['replyLog', 'postLog', 'followerLog'].some((k) => changed.has(k))) tagEntries();
     if (changes.onboarding) {
       state.onboarding = changes.onboarding.newValue || null;
       scheduleRender();
@@ -1433,15 +1437,15 @@
       welcomed = false;
       repaintAll();
     }
-    if (changes.replyLog) {
+    if (changed.has('replyLog')) {
       refreshReplied();
       scheduleRefit();
     }
-    if (changes.postLog || changes.followerLog) scheduleRefit();
+    if (changed.has('postLog') || changed.has('followerLog')) scheduleRefit();
     // X tabs flush these all the time (with the writer key); the options page
     // replaces them on "Reset models" and imports.
-    if ((changes.curveTracks || changes.threadObs) && !changes[NS.store.WRITER_KEY]) scheduleRefit();
-    if (changes.settings || changes.profile || changes.relevance) repaintAll();
+    if ((changed.has('curveTracks') || changed.has('threadObs')) && !changes[NS.store.WRITER_KEY]) scheduleRefit();
+    if (changes.settings || changes.profile || changed.has('relevance')) repaintAll();
   });
 
   // ------------------------------------------------------------------ boot --
@@ -1462,12 +1466,9 @@
     // Copy own posts from the old myPosts store (view counts only) into postLog as
     // kind 'unknown'. myPosts is left in place; see NS.reach.withLegacy.
     if (Object.keys(D.myPosts || {}).length) {
-      const legacy = NS.reach.withLegacy(D);
-      store.mutate('postLog', (log) => {
-        for (const [id, p] of Object.entries(legacy)) {
-          if (!ownGet(log, id)) log[id] = p;
-        }
-      });
+      for (const [id, p] of Object.entries(NS.reach.withLegacy(D))) {
+        if (!ownGet(D.postLog, id)) store.mutate('postLog', (log) => { if (!ownGet(log, id)) log[id] = p; }, [id]);
+      }
     }
     tagEntries();
     refreshReplied();
