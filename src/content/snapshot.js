@@ -4,7 +4,8 @@
 // canvas. It all happens in this tab, so the extension needs no new permission: pictures and
 // fonts are read from X's own servers, the way the page reads them, and nothing goes anywhere
 // else. The PNG goes to the clipboard, or is downloaded if the browser won't allow that.
-// A long post that X cuts off in the feed is unfolded first, with X's own "Show more" button.
+// A long post that X cuts off in the feed is unfolded first, with X's own "Show more" button. A post it quotes, which X
+// cuts off everywhere, is read with the whole text X sent for it.
 (function (root) {
   'use strict';
   const NS = (root.Clout = root.Clout || {});
@@ -379,7 +380,7 @@
         const src = el.currentSrc || el.getAttribute('src') || '';
         // X often draws a picture as a background and keeps an invisible <img> of it for saving; one copy is enough.
         if (src && vals.opacity !== '0') {
-          if (isRemote(src)) job.images.push({ el: out, src });
+          if (isRemote(src)) job.images.push({ el: out, src, emoji: src.includes('/emoji/') ? el.getAttribute('alt') : null });
           else out.setAttribute('src', src);
         }
       } else if (tag === 'video') {
@@ -694,9 +695,10 @@
     await Promise.all([...urls].map(async (u) => {
       try { data.set(u, await dataUrlOf(u)); } catch (_) { /* left blank */ }
     }));
-    job.missing = new Set([...job.urls, ...job.images.map((i) => i.src)].filter((u) => !data.has(u))).size;
+    job.missing = new Set([...job.urls, ...job.images.filter((i) => !i.emoji).map((i) => i.src)].filter((u) => !data.has(u))).size;
     for (const im of job.images) {
       if (data.has(im.src)) im.el.setAttribute(im.attr || 'src', data.get(im.src));
+      else if (im.emoji) im.el.replaceWith(im.emoji); // the system's own drawing of it
     }
     for (const [el, css] of job.styled) el.setAttribute('style', swapUrls(css, data));
     job.pseudoCss = swapUrls(job.pseudoCss, data);
@@ -766,11 +768,8 @@
     return !!link && link !== article && article.contains(link);
   }
 
-  /** own: the "Show more" of the post itself; quote: whether the post it quotes stops at one. */
-  function showMore(article) {
-    const found = [...article.querySelectorAll(MORE)];
-    return { own: found.find((el) => !inQuote(el, article)) || null, quote: found.some((el) => inQuote(el, article)) };
-  }
+  /** The "Show more" of the post itself, not of one it quotes. */
+  const showMore = (article) => [...article.querySelectorAll(MORE)].find((el) => !inQuote(el, article)) || null;
 
   const postId = (article) => (NS.dom.tweetIdentity(article) || {}).id || null;
 
@@ -814,7 +813,7 @@
       };
       const check = () => {
         if (!article.isConnected || postId(article) !== id) { finish(false); return; }
-        if (showMore(article).own) return;
+        if (showMore(article)) return;
         const now = textSize(article);
         if (now.chars <= before.chars && now.height <= before.height) return; // the button went first
         const moved = top == null ? 0 : (barTop() ?? top) - top;
@@ -830,21 +829,122 @@
     });
   }
 
+  // ----------------------------------------------------------- quoted post --
+  // Of a post that another one quotes, X puts the first 280 characters on the page and shows five lines of those, with
+  // nothing to unfold them. But it sent the browser all of the text (main.js has it). So that goes into the page for as
+  // long as reading it takes. Nothing is drawn meanwhile, and X's own elements are back before a script of X's can run.
+
+  const EMOJI_URL = 'https://abs.twimg.com/emoji/v2/svg/'; // X draws emoji itself, on every system the same
+  const EMOJI_CSS = 'display:inline-block;width:1.2em;height:1.2em;margin:0 0.075em;vertical-align:-20%';
+  const EMOJI = (() => {
+    try { return new RegExp('\\p{RGI_Emoji}', 'gv'); } catch (_) { return null; } // Chrome before 112: the system's
+  })();
+  const QUOTE_CHARS = 270; // about where X cuts a quoted post
+
+  /** X's picture of an emoji. It leaves out the "drawn as an emoji" mark, except within a sequence. */
+  function emojiUrl(emoji) {
+    const points = Array.from(emoji, (c) => c.codePointAt(0).toString(16));
+    return EMOJI_URL + (points.includes('200d') ? points : points.filter((p) => p !== 'fe0f')).join('-') + '.svg';
+  }
+
+  /** The text one sees of an element: with the emoji X has drawn in it, and without what X hides of a long address. */
+  const shownText = (el) => [...el.childNodes].map((n) => {
+    if (n.nodeType === 3) return n.data;
+    if (n.localName === 'img') return n.alt || '';
+    return n.getAttribute('aria-hidden') === 'true' ? '' : shownText(n);
+  }).join('');
+
+  /**
+   * The whole text of a post of which the page shows only the beginning, or null if `full` isn't that post's as shown
+   * here: X may show a translation. The texts are compared without spaces and marks, and up to a last link that X
+   * may have cut. `full` can start with the handles a reply is to, which X leaves out.
+   */
+  function wholeText(shown, full) {
+    const bare = (s) => s.replace(/[\s\u200d\ufe0f…]+/g, '');
+    const a = bare(shown);
+    for (const text of [full, full.replace(/^(?:@\w{1,15}\s+)+/, '')]) {
+      const b = bare(text);
+      let n = 0;
+      while (n < a.length && a[n] === b[n]) n++;
+      if (n === a.length || (n >= 40 && n >= a.length - 30)) return text;
+    }
+    return null;
+  }
+
+  /**
+   * read() with the whole quoted post on the page. full: its text, or null if it isn't known. Sets report.quoteCutOff
+   * and, if there was more than the page shows, report.expanded.
+   */
+  function withWholeQuote(article, full, report, read) {
+    const el = [...article.querySelectorAll(TEXT)].find((t) => inQuote(t, article));
+    report.quoteCutOff = false;
+    if (!el) return read();
+    const shown = shownText(el);
+    const more = [...article.querySelectorAll(MORE)].filter((b) => inQuote(b, article));
+    const text = full && wholeText(shown, full);
+    report.quoteCutOff = !text && (more.length > 0 || Array.from(shown).length >= QUOTE_CHARS);
+    const longer = !!text && text.length > shown.length;
+    const folded = el.scrollHeight > el.clientHeight + 1;
+    if (!longer && !folded) return read();
+
+    const kids = [...el.childNodes];
+    const styles = [el, ...(longer ? more : [])].map((e) => [e, e.style.cssText]);
+    try {
+      el.style.setProperty('-webkit-line-clamp', 'none');
+      el.style.display = 'block';
+      if (longer) {
+        for (const b of more) b.style.display = 'none';
+        el.replaceChildren(...textNodes(text, el.querySelector('span')));
+      }
+      if (!report.quoteCutOff) report.expanded = true;
+      return read();
+    } finally {
+      if (longer) el.replaceChildren(...kids);
+      for (const [e, css] of styles) e.style.cssText = css;
+    }
+  }
+
+  /** A text the way X puts it on the page: spans like this one, and pictures of the emoji. */
+  function textNodes(text, like) {
+    const out = [];
+    const add = (s) => {
+      if (!s) return;
+      const span = document.createElement('span');
+      if (like) span.className = like.className;
+      span.textContent = s;
+      out.push(span);
+    };
+    let done = 0;
+    for (const { 0: emoji, index } of EMOJI ? text.matchAll(EMOJI) : []) {
+      add(text.slice(done, index));
+      const img = document.createElement('img');
+      img.loading = 'lazy'; // only the copy needs it
+      img.alt = emoji;
+      img.style.cssText = EMOJI_CSS;
+      img.src = emojiUrl(emoji);
+      out.push(img);
+      done = index + emoji.length;
+    }
+    add(text.slice(done));
+    return out;
+  }
+
   /**
    * A PNG of the post as it was clicked, with all of its text. The page is read before the first await, and again only
    * when X has unfolded a cut-off text: until then the first reading stands in, so whatever X does with the article
    * meanwhile, the picture is never of another post.
+   * quoted: all of the text of the post it quotes, if there is one and X has sent it.
    * `report` receives what the picture lacks: missing (pictures that didn't load), cutOff (it stops at "Show more"),
-   * quoteCutOff (the post it quotes does) and small (the post is too tall for a picture in full size); and
-   * expanded: whether the text was unfolded for it.
+   * quoteCutOff (the post it quotes is cut off) and small (the post is too tall for a picture in full size); and
+   * expanded: whether it has more text than the page showed.
    */
-  async function render(article, report = {}) {
+  async function render(article, report = {}, quoted = null) {
     const more = showMore(article);
-    report.cutOff = !!more.own;
-    report.quoteCutOff = more.quote;
-    let job = capture(article);
-    if (more.own && await expand(article, more.own)) {
-      job = capture(article);
+    report.cutOff = !!more;
+    const read = () => withWholeQuote(article, quoted, report, () => capture(article));
+    let job = read();
+    if (more && await expand(article, more)) {
+      job = read();
       report.cutOff = false;
       report.expanded = true;
     }
@@ -874,12 +974,12 @@
    *   clipboard, and the browser refusing this one because of it is no reason to download a file.
    * Call it straight from the click: the clipboard needs that click's permission.
    */
-  async function copy(article, { fileName = 'x-post.png' } = {}) {
+  async function copy(article, { fileName = 'x-post.png', quoted = null } = {}) {
     const mine = ++latest;
     const replaced = () => mine !== latest;
     const report = { missing: 0, cutOff: false };
     const done = (how) => ({ how, ...report });
-    const png = render(article, report);
+    const png = render(article, report, quoted);
     // What the clipboard waits for: fails if a newer copy came along, so an old picture can't overwrite it.
     const blob = png.then((b) => {
       if (replaced()) throw new Error('Another post was copied since.');
@@ -912,6 +1012,6 @@
     return done('downloaded');
   }
 
-  NS.snapshot = { copy, render, expand, showMore, scaleFor, pageLines, startsLine, lineCss, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
+  NS.snapshot = { copy, render, expand, showMore, shownText, wholeText, emojiUrl, withWholeQuote, scaleFor, pageLines, startsLine, lineCss, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
   if (typeof module === 'object' && module.exports) module.exports = NS.snapshot;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

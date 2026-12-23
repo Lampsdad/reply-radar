@@ -979,6 +979,12 @@
     return null;
   }
 
+    /** All of the text of the post that this one quotes, as X shows text. Null if there is none, or X hasn't sent it here. */
+    quotedText(id) {
+      const t = state.cache.get(id);
+      const q = t && t.quotedId ? state.cache.get(t.quotedId) : null;
+      return q && q.source === 'gql' ? Parser.readable(q.displayText, q.links) : null;
+    },
   const handlers = {
     onCollapse(collapsed) {
       saveSettings({ panelCollapsed: collapsed });
