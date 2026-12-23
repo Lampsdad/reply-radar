@@ -178,6 +178,97 @@
     return { light: '#ffffff', dim: '#15202b' }[document.documentElement.dataset.cloutTheme] || '#000000';
   }
 
+  // ----------------------------------------------------------------- lines --
+  // The picture measures text a hair differently than the page does when the screen isn't at 100% (Firefox). In a
+  // long post that moves a word to another line now and then, and a line too many hides the last one behind the
+  // photo under it. So the copy gets the page's own lines: text on one line stays on it, and a text of several
+  // lines gets a line break wherever the page goes on to the next one, with a little room so a full line still fits.
+
+  const ONE_LINE = { 'pre-wrap': 'pre', 'break-spaces': 'pre', normal: 'nowrap' };
+  const LINE_ROOM = 2; // px
+
+  /** The css that keeps an element's lines. Sets vals.one (on one line) and vals.flow (where in its lines the copy is). */
+  function lineCss(cs, vals, parentVals) {
+    const { one = false, flow = null } = parentVals || {};
+    if (/^(?:inline|contents)$/.test(vals.display)) {
+      Object.assign(vals, { one, flow });
+      return '';
+    }
+    const space = cs.whiteSpace;
+    const lineHeight = parseFloat(vals['line-height']) || parseFloat(vals['font-size']) * 1.2;
+    const height = parseFloat(vals.height);
+    const clamped = !!vals[CLAMP] && vals[CLAMP] !== 'none'; // cut to a number of lines: it needs to wrap for its "…"
+    vals.one = !clamped && height > 0 && height < lineHeight * 1.5;
+    vals.flow = null;
+    if (vals.one) return `white-space:${ONE_LINE[space] || space};`;
+    let css = one ? `white-space:${space};` : ''; // the parent's doesn't go for this one
+    if (space === 'pre-wrap' && !clamped && parseFloat(vals.width) > 0) {
+      vals.flow = { mid: null, half: lineHeight / 2 };
+      css += `width:${parseFloat(vals.width) + LINE_ROOM}px;max-width:none;flex-shrink:0;`;
+      if (vals.direction === 'rtl') css += `margin-left:${(parseFloat(vals['margin-left']) || 0) - LINE_ROOM}px;`;
+    }
+    return css;
+  }
+
+  /**
+   * Is this rectangle on a later line than what came before it? flow.mid is the height of the current line on the
+   * screen, null at the start and after a line break. (Something without a height has no line of its own.)
+   */
+  const isLater = (r, flow) => r.height > 0 && flow.mid !== null && r.top + r.height / 2 > flow.mid + flow.half;
+  const follow = (r, flow) => { if (r.height > 0) flow.mid = r.top + r.height / 2; };
+
+  /** A text with a line break wherever the page goes on to the next line. */
+  function pageLines(node, flow) {
+    const { data } = node;
+    const range = document.createRange();
+    const at = (i) => {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      return range.getBoundingClientRect();
+    };
+    let out = '';
+    let done = 0;
+    const breakAt = (i) => {
+      out += data.slice(done, i).replace(/ $/, '') + '\n';
+      done = i;
+      follow(at(i), flow);
+    };
+    for (const { 0: word, index: start } of data.matchAll(/\n|\S+/g)) {
+      if (word === '\n') {
+        flow.mid = null;
+        continue;
+      }
+      const last = start + word.length - 1;
+      if (isLater(at(start), flow)) breakAt(start);
+      else if (flow.mid === null) follow(at(start), flow);
+      // A long address, or a language without spaces, goes on over several lines.
+      while (isLater(at(last), flow)) {
+        let lo = Math.max(start, done);
+        let hi = last;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (isLater(at(mid), flow)) hi = mid;
+          else lo = mid;
+        }
+        breakAt(hi);
+      }
+    }
+    return out + data.slice(done);
+  }
+
+  /** The same for an element within the text: is it an emoji, a mention or another box that starts the next line? */
+  function startsLine(el, cs, flow) {
+    if (/absolute|fixed/.test(cs.position)) return false;
+    const inline = /^(?:inline|contents)/.test(cs.display);
+    if (!inline || el.localName === 'br') flow.mid = null; // a line break by itself
+    const box = el.localName === 'img' || el.namespaceURI === SVG_NS || cs.display.startsWith('inline-');
+    if (!inline || !box) return false;
+    const r = el.getBoundingClientRect();
+    const later = isLater(r, flow);
+    follow(r, flow);
+    return later;
+  }
+
   // ------------------------------------------------------------------ copy --
 
   function sameDocument(u) {
@@ -310,16 +401,20 @@
 
     // A see-through background on the post itself is the hover tint from the click: the picture shows the page behind it.
     const rootCss = isRoot ? ROOT_CSS + (alphaOf(vals['background-color']) < 1 ? 'background-color:transparent;' : '') : '';
-    setStyle(out, styleText(vals, parentVals, job.defaults.get(kind), job.props) + rootCss, job);
+    const lines = svg || leaf ? '' : lineCss(cs, vals, parentVals);
+    setStyle(out, styleText(vals, parentVals, job.defaults.get(kind), job.props) + lines + rootCss, job);
     if (!svg) noteFont(vals, job);
     if (leaf) return out;
 
     for (const child of el.childNodes) {
       if (child.nodeType === 3) {
-        out.appendChild(document.createTextNode(child.data.replace(BAD_XML, '')));
+        const text = vals.flow ? pageLines(child, vals.flow) : child.data;
+        out.appendChild(document.createTextNode(text.replace(BAD_XML, '')));
       } else if (child.nodeType === 1) {
         if (DROP_TAGS.has(child.localName) || child.matches(SKIP_SELECTOR)) continue;
-        const c = cloneTree(child, getComputedStyle(child), vals, job, false);
+        const style = getComputedStyle(child);
+        if (vals.flow && startsLine(child, style, vals.flow)) out.appendChild(document.createTextNode('\n'));
+        const c = cloneTree(child, style, vals, job, false);
         if (c) out.appendChild(c);
       }
     }
@@ -817,6 +912,6 @@
     return done('downloaded');
   }
 
-  NS.snapshot = { copy, render, expand, showMore, scaleFor, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
+  NS.snapshot = { copy, render, expand, showMore, scaleFor, pageLines, startsLine, lineCss, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
   if (typeof module === 'object' && module.exports) module.exports = NS.snapshot;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
