@@ -4,6 +4,7 @@
 // canvas. It all happens in this tab, so the extension needs no new permission: pictures and
 // fonts are read from X's own servers, the way the page reads them, and nothing goes anywhere
 // else. The PNG goes to the clipboard, or is downloaded if the browser won't allow that.
+// A long post that X cuts off in the feed is unfolded first, with X's own "Show more" button.
 (function (root) {
   'use strict';
   const NS = (root.Clout = root.Clout || {});
@@ -67,11 +68,13 @@
   // Characters an SVG document can't hold (control characters, lone surrogates).
   const BAD_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
-  // Sharp on a phone screen, within what canvases allow.
+  // Sharp on a phone screen, within what canvases allow (65535 a side in Firefox and Chrome, as of 2026) and
+  // apps take. A post of 25,000 characters, X's limit, is some 10,000 to 15,000 CSS pixels tall: still at 2x.
   const MIN_SCALE = 2;
   const MAX_SCALE = 3;
-  const MAX_SIDE = 16000;
+  const MAX_SIDE = 32000;
   const MAX_PIXELS = 50e6;
+  const SMALL_SCALE = 0.75; // below this X's 15px text is hard to read: a post of thousands of short lines
   const FETCH_TIMEOUT_MS = 10000;
   const MAX_CACHED = 120;
   const MAX_CACHED_CHARS = 24e6; // about 24 MB of data URLs: fonts and avatars stay, big photos rotate out
@@ -341,11 +344,17 @@
     return defs.childNodes.length ? svg : null;
   }
 
-  /** Where the picture ends: X puts "Relevant" and "View quotes" under an opened post's action bar, and those stay out. */
-  function bottomOf(article, rect) {
+  /** The post's action bar (Reply, Repost, Like, …), which ends the picture. */
+  function barOf(article) {
     const reply = article.querySelector('[data-testid="reply"]');
     const bar = reply && reply.closest('[role="group"]');
-    if (!bar || !article.contains(bar)) return rect.bottom;
+    return bar && article.contains(bar) ? bar : null;
+  }
+
+  /** Where the picture ends: X puts "Relevant" and "View quotes" under an opened post's action bar, and those stay out. */
+  function bottomOf(article, rect) {
+    const bar = barOf(article);
+    if (!bar) return rect.bottom;
     const end = bar.getBoundingClientRect().bottom;
     let bottom = rect.bottom;
     for (let el = bar; el !== article; el = el.parentElement) {
@@ -622,9 +631,12 @@
     });
   }
 
+  /** Picture pixels per CSS pixel for a post of this size: the screen's, 2 to 3, or what still fits. */
+  const scaleFor = (w, h, dpr) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, dpr || 1), MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+
   async function draw(job, fontCss) {
     const { width: w, height: h } = job;
-    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, root.devicePixelRatio || 1), MAX_SIDE / Math.max(w, h), Math.sqrt(MAX_PIXELS / (w * h)));
+    const scale = scaleFor(w, h, root.devicePixelRatio);
     const pw = Math.max(1, Math.round(w * scale));
     const ph = Math.max(1, Math.round(h * scale));
     const box = html('div');
@@ -632,7 +644,8 @@
     box.appendChild(job.root);
     if (job.defs) box.appendChild(job.defs);
     const markup = new XMLSerializer().serializeToString(box);
-    const svg = `<svg xmlns="${SVG_NS}" width="${pw}" height="${ph}" viewBox="0 0 ${w} ${h}">` +
+    // "none": pw and ph are rounded, and keeping the exact proportions would leave see-through edges.
+    const svg = `<svg xmlns="${SVG_NS}" width="${pw}" height="${ph}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">` +
       `<style>${escapeXml(fontCss + job.pseudoCss)}</style>` +
       `<foreignObject x="0" y="0" width="${w}" height="${h}">${markup}</foreignObject></svg>`;
     const img = await loadImage('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg));
@@ -644,18 +657,105 @@
     return toBlob(canvas);
   }
 
-  /** X shows a long post cut off in a feed, with a "Show more" link; the picture is cut off there too. */
-  const isCutOff = (article) => !!article.querySelector('[data-testid="tweet-text-show-more-link"]');
+  // ------------------------------------------------------------- show more --
+  // In a feed X cuts a long post off after some 280 characters, with a "Show more" button under them. Pressing it
+  // puts the whole text into the post, in place: X has it already, so nothing is loaded and no page is opened.
+
+  const MORE = '[data-testid="tweet-text-show-more-link"]';
+  const TEXT = '[data-testid="tweetText"]';
+  const EXPAND_MS = 1500; // X takes a few milliseconds; after this the post is copied as it was
+
+  /** Is this part of the post that the article's own post quotes? X makes that one a link to itself. */
+  function inQuote(el, article) {
+    const link = el.parentElement && el.parentElement.closest('a, [role="link"]');
+    return !!link && link !== article && article.contains(link);
+  }
+
+  /** own: the "Show more" of the post itself; quote: whether the post it quotes stops at one. */
+  function showMore(article) {
+    const found = [...article.querySelectorAll(MORE)];
+    return { own: found.find((el) => !inQuote(el, article)) || null, quote: found.some((el) => inQuote(el, article)) };
+  }
+
+  const postId = (article) => (NS.dom.tweetIdentity(article) || {}).id || null;
+
+  /** How much of the post's own text is on the page. */
+  function textSize(article) {
+    const text = [...article.querySelectorAll(TEXT)].find((el) => !inQuote(el, article));
+    return text ? { chars: text.textContent.length, height: text.getBoundingClientRect().height } : { chars: 0, height: 0 };
+  }
+
+  /** What to scroll to move this element on the screen, or null if scrolling doesn't. */
+  function scrollerOf(el) {
+    for (let n = el.parentElement; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (/auto|scroll/.test(cs.overflowY)) return n;
+      if (cs.position === 'fixed') return null;
+    }
+    return document.scrollingElement;
+  }
 
   /**
-   * A PNG of the post. The page is read before the first await, so the picture is the post as it was clicked.
-   * `report` receives what the picture lacks: missing (pictures that didn't load) and cutOff (a "Show more" post).
+   * Press X's "Show more" and wait for the whole text. Resolves to true once the article shows more of the same post
+   * and no "Show more"; to false if that takes too long, or X took the article away or gave it to another post.
+   * The text grows above the camera button, so the page is scrolled along: the button that was pressed, and the
+   * posts under it, stay where they are on the screen.
+   */
+  function expand(article, button) {
+    const id = postId(article);
+    // Only a real button: older layouts had a link here, which leaves the page. And only a post that can be recognized.
+    if (button.localName !== 'button' || !id) return Promise.resolve(false);
+    const before = textSize(article);
+    const barTop = () => { const bar = barOf(article); return bar ? bar.getBoundingClientRect().top : null; };
+    let top = barTop();
+    const scrolled = () => { top = barTop(); }; // by the user, before the text came: that stays
+    return new Promise((resolve) => {
+      let timer = 0;
+      const finish = (ok) => {
+        clearTimeout(timer);
+        seen.disconnect();
+        root.removeEventListener('scroll', scrolled, true);
+        resolve(ok);
+      };
+      const check = () => {
+        if (!article.isConnected || postId(article) !== id) { finish(false); return; }
+        if (showMore(article).own) return;
+        const now = textSize(article);
+        if (now.chars <= before.chars && now.height <= before.height) return; // the button went first
+        const moved = top == null ? 0 : (barTop() ?? top) - top;
+        const scroller = moved && scrollerOf(article);
+        if (scroller) scroller.scrollBy({ top: moved, behavior: 'instant' });
+        finish(true);
+      };
+      const seen = new MutationObserver(check);
+      seen.observe(document.body, { childList: true, subtree: true, characterData: true });
+      root.addEventListener('scroll', scrolled, { capture: true, passive: true });
+      timer = setTimeout(() => finish(false), EXPAND_MS);
+      button.click();
+    });
+  }
+
+  /**
+   * A PNG of the post as it was clicked, with all of its text. The page is read before the first await, and again only
+   * when X has unfolded a cut-off text: until then the first reading stands in, so whatever X does with the article
+   * meanwhile, the picture is never of another post.
+   * `report` receives what the picture lacks: missing (pictures that didn't load), cutOff (it stops at "Show more"),
+   * quoteCutOff (the post it quotes does) and small (the post is too tall for a picture in full size); and
+   * expanded: whether the text was unfolded for it.
    */
   async function render(article, report = {}) {
-    report.cutOff = isCutOff(article);
-    const job = capture(article);
+    const more = showMore(article);
+    report.cutOff = !!more.own;
+    report.quoteCutOff = more.quote;
+    let job = capture(article);
+    if (more.own && await expand(article, more.own)) {
+      job = capture(article);
+      report.cutOff = false;
+      report.expanded = true;
+    }
     const fontCss = await inline(job);
     report.missing = job.missing;
+    report.small = scaleFor(job.width, job.height) < SMALL_SCALE;
     return draw(job, fontCss);
   }
 
@@ -673,7 +773,7 @@
   let latest = 0; // the newest copy asked for: only that one may reach the clipboard
 
   /**
-   * Copy the post to the clipboard as a PNG. Resolves to { how, missing, cutOff } (see render), where how is
+   * Copy the post to the clipboard as a PNG. Resolves to { how, missing, cutOff, … } (see render), where how is
    *   'copied', 'downloaded' (the browser refused the clipboard), or
    *   'replaced': another post was copied before this picture was ready. The newer one belongs on the
    *   clipboard, and the browser refusing this one because of it is no reason to download a file.
@@ -717,6 +817,6 @@
     return done('downloaded');
   }
 
-  NS.snapshot = { copy, render, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
+  NS.snapshot = { copy, render, expand, showMore, scaleFor, parseRanges, pickFaces, alphaOf, propList, styleText, INHERITED };
   if (typeof module === 'object' && module.exports) module.exports = NS.snapshot;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
