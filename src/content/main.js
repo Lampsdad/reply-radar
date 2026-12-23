@@ -151,14 +151,39 @@
     clearTimeout(refitTimer);
     refitTimer = setTimeout(refit, delay);
   }
+  // With a lot of data a fit takes half a second, which would freeze the page. So it is done in slices, and X gets
+  // its turn in between. One that is asked for meanwhile comes after it, or a busy page would never finish any.
+  const FIT_SLICE_MS = 12;
+  let fitting = false;
+  let refitAgain = false;
   function refit() {
     refitTimer = 0;
-    try {
-      state.models = Learn.fitAll(mine(), state.settings);
-    } catch (err) {
-      console.debug('[Reply Radar] refit failed', err);
+    if (fitting) {
+      refitAgain = true;
+      return;
     }
-    repaintAll();
+    fitting = true;
+    let steps;
+    const slice = () => {
+      try {
+        steps = steps || Learn.fitSteps(mine(), state.settings);
+        const until = performance.now() + FIT_SLICE_MS;
+        let step;
+        do step = steps.next(); while (!step.done && performance.now() < until);
+        if (!step.done) {
+          setTimeout(slice, FIT_SLICE_MS);
+          return;
+        }
+        state.models = step.value;
+      } catch (err) {
+        console.debug('[Reply Radar] refit failed', err);
+      }
+      fitting = false;
+      repaintAll();
+      if (refitAgain) scheduleRefit();
+      refitAgain = false;
+    };
+    slice();
   }
 
   // --------------------------------------------- bridge from the page hook --

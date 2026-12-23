@@ -14,6 +14,7 @@ const LINK_KEY = 'a1b2c3d4e5f6a7b8c9d0e1f2';
 async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/home', hash = '', settings = {}, trusted = true, account = null, viewer = null } = {}) {
   if (trusted && hash.startsWith('#rr-')) hash += '&k=' + LINK_KEY;
   let now = base;
+  const clock = { t: 0, step: 0, turns: 0 }; // performance.now(), which goes on by `step` each time it is read; timers run
   const listeners = {};
   let store;
   let onChanged;
@@ -33,7 +34,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const db = { settings: { myHandle: 'DemoUser', ...settings }, linkKey: { k: LINK_KEY, at: base }, ...(profile && { profile }), ...(onboarding && { onboarding }) };
   const RealDate = Date;
   class FakeDate extends RealDate { static now() { return now; } }
-  const c = vm.createContext({ console, Date: FakeDate, setInterval() {}, clearInterval() {}, crypto: globalThis.crypto,
+  const c = vm.createContext({ console, performance: { now: () => (clock.t += clock.step) }, Date: FakeDate, setInterval() {}, clearInterval() {}, crypto: globalThis.crypto,
     setTimeout(fn) { timers.set(++timerId, fn); return timerId; }, clearTimeout(id) { timers.delete(id); },
     location: { pathname, hash, search: '', replace(url) { catchupUi.replaced = url; }, reload() { catchupUi.reloaded = true; } }, MutationObserver: class { constructor(fn) { onNodes = fn; } observe() {} disconnect() {} },
     history: { state: null, replaceState(_s, _t, url) { catchupUi.url = url; } },
@@ -102,7 +103,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const settle = () => new Promise(setImmediate);
   await settle();
   return {
-    data: store.data, db, writes, flushed, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
+    data: store.data, clock, db, writes, flushed, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
     event(name) { listeners[name](); },
     // X added something to the page.
     nodesAdded() { onNodes([{ addedNodes: [{ nodeType: 1, classList: { contains: () => false }, closest: () => null }], removedNodes: [] }]); },
@@ -126,7 +127,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
       for (let i = 0; i < 20 && timers.size; i++) {
         const due = [...timers.values()];
         timers.clear();
-        for (const fn of due) fn();
+        for (const fn of due) { clock.turns++; fn(); }
       }
     },
   };
@@ -907,8 +908,8 @@ for (const namespace of ['chrome', 'browser']) {
     const b = await browser();
     b.runTimers();
     let fits = 0;
-    const fitAll = b.learn.fitAll;
-    b.learn.fitAll = (...args) => { fits++; return fitAll(...args); };
+    const fitSteps = b.learn.fitSteps;
+    b.learn.fitSteps = (...args) => { fits++; return fitSteps(...args); };
     b.changed({ curveTracks: { newValue: {} }, threadObs: { newValue: {} } }); // "Reset models"
     b.runTimers();
     assert.equal(fits, 1);
@@ -919,6 +920,37 @@ for (const namespace of ['chrome', 'browser']) {
     b.changed({ __rrWriter: { newValue: { tab: 'other', seq: 1, keys: ['curveTracks'] } }, curveTracks: { newValue: {} } });
     b.runTimers();
     assert.equal(fits, 2);
+  });
+
+  test('fitting the models leaves the page its turn, and one asked for meanwhile comes after it', async () => {
+    const b = await browser();
+    b.runTimers();
+    const { fitSteps } = b.learn;
+    const reset = () => b.changed({ threadObs: { newValue: {} } });
+    const inTurn = new Map(); // steps made in each turn of the page
+    const log = [];
+    b.learn.fitSteps = function* (...args) {
+      const it = fitSteps(...args);
+      log.push('start');
+      for (let s = it.next(); ; s = it.next()) {
+        inTurn.set(b.clock.turns, (inTurn.get(b.clock.turns) || 0) + 1);
+        if (s.done) {
+          assert.ok(s.value.curve && s.value.followers && s.value.fittedAt);
+          log.push('done');
+          return s.value;
+        }
+        if (inTurn.size === 3 && log.length === 1) { // while the first is under way
+          reset();
+          log.push('asked');
+        }
+        yield;
+      }
+    };
+    b.clock.step = 5; // a few steps fill a slice
+    reset();
+    b.runTimers();
+    assert.deepEqual(log, ['start', 'asked', 'done', 'start', 'done']);
+    assert.ok(inTurn.size > 6 && Math.max(...inTurn.values()) <= 3, `${[...inTurn.values()]} steps at once`);
   });
 
 }

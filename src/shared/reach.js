@@ -123,7 +123,8 @@
   }
 
   // `topic`: also compare posts the optional AI and research classifier matches (topicFocus on).
-  function analyze(log, { followerLog = [], nicheKeywords = [], now = Date.now(), useLearning = true, curveF, topic = false } = {}) {
+  // A generator, for a page to do it a little at a time (U.finish).
+  function* analyzeSteps(log, { followerLog = [], nicheKeywords = [], now = Date.now(), useLearning = true, curveF, topic = false } = {}) {
     const all = Object.values(log || {}).filter((e) => e && valid(e.createdAt) && e.createdAt <= now);
     const recent = all.filter((e) => now - e.createdAt <= WINDOW);
     const rows = recent.map((e) => {
@@ -132,6 +133,7 @@
     }).filter((r) => r.m && (r.e.kind === 'post' || r.e.kind === 'quote'));
     const normalized = rows.length > 0 && rows.every((r) => r.f > 0);
     rows.forEach((r) => { r.y = Math.log(r.m.views + 1) - (normalized ? Math.log(r.f) : 0); });
+    yield;
     const kinds = {};
     const drivers = [];
     for (const kind of ['post', 'quote']) {
@@ -146,14 +148,23 @@
       ];
       if (nicheKeywords.length) dims.push(['Niche keywords', (e) => features(e, nicheKeywords).niche === 1]);
       if (topic && NS.topic) dims.push(['AI/academic topic', (e) => NS.topic.classifyText(e.text || '').p >= 0.5]);
-      const comparisons = dims.map(([label, get]) => compare(styled, label, get)).filter(Boolean);
+      const comparisons = [];
+      for (const [label, get] of dims) {
+        const c = compare(styled, label, get);
+        if (c) comparisons.push(c);
+        yield;
+      }
       // Topic comparisons use captured tokens, never infer a topic from a URL.
       const counts = new Map();
       for (const r of styled) for (const t of new Set(r.e.topics || [])) counts.set(t, (counts.get(t) || 0) + 1);
       const tokens = [...counts].filter(([, n]) => n >= 5 && styled.length - n >= 5)
         .sort((a, b) => b[1] - a[1]).slice(0, 80).map(([t]) => t);
-      const topics = tokens.map((t) => compare(styled, t, (e) => (e.topics || []).includes(t))).filter(Boolean)
-        .sort((a, b) => b.ratio - a.ratio).slice(0, 8);
+      const compared = [];
+      for (const t of tokens) {
+        compared.push(compare(styled, t, (e) => (e.topics || []).includes(t)));
+        if (compared.length % 10 === 0) yield;
+      }
+      const topics = compared.filter(Boolean).sort((a, b) => b.ratio - a.ratio).slice(0, 8);
       const values = new Map(rs.map((r) => [r.e.id, r.y]));
       // The comparable reading, not the latest one, so groups show views at the same age.
       const timing = NS.coach.timingReport(rs.map((r) => ({ ...r.e, metrics: { ...r.e.metrics, views: r.m.views } })), (e) => values.get(e.id));
@@ -178,9 +189,11 @@
         const c = compare(es, `Early ${label} above ${cutoff == null ? '–' : cutoff.toFixed(1)} per 1,000 views`, (e) => ratesById.get(e.id) > cutoff);
         if (c) signals.push(c);
       }
+      yield;
       kinds[kind] = { n: rs.length, estimated: rs.filter((r) => r.m.est).length, medianViews: U.median(rs.map((r) => r.m.views)), comparisons, topics, timing, rates, signals,
         model: fit(rs, normalized, now, nicheKeywords, useLearning) };
       for (const c of comparisons) drivers.push({ ...c, kind });
+      yield;
     }
     drivers.sort((a, b) => Math.abs(Math.log(b.ratio)) - Math.abs(Math.log(a.ratio)));
     const summary = {
@@ -205,6 +218,7 @@
     if (rows.length && !drivers.length) notes.push('Style comparisons need at least 5 posts with a feature and 5 without, within the same format.');
     return { summary, kinds, drivers, notes, recent: all.slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, 50) };
   }
+  const analyze = (log, opts) => U.finish(analyzeSteps(log, opts));
 
   // Quote history is a separate audience from replies. Parent views are never
   // multiplied into quote reach: quoting does not grant access to that audience.
@@ -225,6 +239,6 @@
     return { n: rows.length, matched: matched.length >= 5, median: U.median(vs), range: [quantile(vs, 0.2), quantile(vs, 0.8)] };
   }
 
-  NS.reach = { analyze, observation, withLegacy, predict, quoteModel, estimateQuote, MIN_AGE, MAX_AGE };
+  NS.reach = { analyze, analyzeSteps, observation, withLegacy, predict, quoteModel, estimateQuote, MIN_AGE, MAX_AGE };
   if (typeof module === 'object' && module.exports) module.exports = NS.reach;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

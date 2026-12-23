@@ -363,21 +363,25 @@
   }
 
   // Views each column collected inside each interval.
-  function exposureRows(posts, intervals, nCols) {
+  function* exposureRows(posts, intervals, nCols) {
     const rows = intervals.map(() => new Array(nCols).fill(0));
     let lo = 0;
-    intervals.forEach(({ t1, t2 }, k) => {
+    for (const [k, { t1, t2 }] of intervals.entries()) {
+      if (k % 50 === 49) yield;
       while (lo < posts.length && posts[lo].c <= t1 - WINDOW) lo++;
       for (let i = lo; i < posts.length && posts[i].c < t2; i++) {
         const p = posts[i];
         rows[k][p.col] += p.V * (G(t2 - p.c) - G(t1 - p.c));
       }
-    });
+    }
     return rows;
   }
 
-  /** Which views turn into followers: followers per 1000 views by post type, plus baseline growth. */
-  function followerAttribution({ followerLog, replies, ownPosts, now = Date.now() } = {}) {
+  /**
+   * Which views turn into followers: followers per 1000 views by post type, plus baseline growth.
+   * A generator, for a page to do it a little at a time (U.finish).
+   */
+  function* followerSteps({ followerLog, replies, ownPosts, now = Date.now() } = {}) {
     const intervals = followerIntervals(followerLog);
     const nicheCol = (p) => (p.niche === 1 || p.niche === true ? 0 : p.niche === 0 || p.niche === false ? 1 : 2);
     // Columns: 0 niche replies, 1 off-niche replies, 2 unknown-niche replies, 3 own posts.
@@ -385,7 +389,8 @@
       ...prepPosts(replies, now, nicheCol),
       ...prepPosts(ownPosts, now, () => 3),
     ].sort((a, b) => a.c - b.c);
-    const rows = exposureRows(posts, intervals, 4);
+    yield;
+    const rows = yield* exposureRows(posts, intervals, 4);
     const y = intervals.map((iv) => iv.gain);
     const days = intervals.map((iv) => (iv.t2 - iv.t1) / DAY);
 
@@ -429,6 +434,7 @@
       : null;
     return result;
   }
+  const followerAttribution = (opts) => U.finish(followerSteps(opts));
 
   // ------------------------------------------------------- reply targets --
 
@@ -516,6 +522,6 @@
     return groups.map((hs) => ({ handles: hs, query: query(hs), url: 'https://x.com/search?q=' + encodeURIComponent(query(hs)) + '&f=live' }));
   }
 
-  NS.coach = { styleOf, styleReport, timingReport, authorSchedule, followerAttribution, windowLabel, nnls, replyTargets, timelineSearches };
+  NS.coach = { styleOf, styleReport, timingReport, authorSchedule, followerAttribution, followerSteps, windowLabel, nnls, replyTargets, timelineSearches };
   if (typeof module === 'object' && module.exports) module.exports = NS.coach;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
