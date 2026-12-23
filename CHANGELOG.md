@@ -6,6 +6,7 @@
 
 A full review of every feature with simulated users, ahead of the browser stores.
 
+- **Copy as image has all of a long post's text:** it opens X's **Show more** for you, and your place on the page stays put. Very long posts stay sharp, and in Firefox at display scales other than 100% mentions and last lines no longer break.
 - **Copy as image:** posts no longer come out with heavy white lines around every part, and a quoted post that X cuts off keeps its "…". A picture of an opened post ends at its action bar. The message says when a picture is missing, when X shows only part of the post, or when the image was downloaded instead, and a slow picture no longer holds the copy up for more than 10 seconds.
 - **Coaching you can trust more:** groups need 5 replies, one runaway reply no longer decides a group, and each table shows median views next to its ratio. How fast you replied is compared by median views, because the model already expects more from an early reply (it used to praise late ones).
 - **Better predictions for accounts of every size:** views per follower are learned only from posts Reply Radar saw early and again later, and stay near the defaults. Learning from posts that were already spreading made small accounts look far bigger than they are.
@@ -18,7 +19,9 @@ A full review of every feature with simulated users, ahead of the browser stores
 - **Muted keywords** now push a post far down and keep it out of the panel. A tag such as `#ai` no longer matches `#airdrop`.
 - **Keywords in every language:** Chinese, Japanese, Korean, Thai and other scripts, accents, phrases and full-width commas now match. The AI and research topic knows common terms in six more languages and is no longer fooled by "Claude Monet" or the Transformers films.
 - **Settings:** languages can be typed as names ("English", "日本語", or "Englisch" in a German browser), Filipino and Norwegian browsers get the codes X uses, a wrong entry keeps its text and says what is wrong, text is saved when you close the page or go to another tab, and two open pages no longer overwrite each other's changes.
-- **Several X tabs in Firefox** no longer overwrite each other's saves: the lock meant to prevent that never took hold there. With years of data, big datasets are saved less often, so scrolling doesn't stutter.
+- **Several X tabs in Firefox** no longer overwrite each other's saves: the lock meant to prevent that never took hold there.
+- **Scrolling X no longer freezes when Reply Radar saves**, even with a year of data and several tabs open: only what changed is read and written. Firefox also uses far less memory. The first time X opens after the update, your data is converted, which takes a few seconds.
+- **Narrow windows:** the panel no longer covers the posts. With less room beside them it gets narrower, and with none it becomes a small button that shows how many posts are worth a reply and opens the list with one click. In a wide window it comes back as you left it. Messages now use the full width of a narrow window.
 - **Backups** no longer carry internal keys, a damaged file is refused with a reason, and the page says what will be replaced before it does.
 - Text in your logs shows readable links instead of t.co addresses, counts read "1 reply" rather than "1 replies", and the panel and tooltip work with the keyboard.
 - **Private messages** never reach the extension: those requests are now left out where X's responses are read.

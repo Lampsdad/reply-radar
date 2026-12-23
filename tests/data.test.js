@@ -105,7 +105,7 @@ test('a handle or word that is also a property of objects is kept', () => {
   assert.deepEqual(Data.read(stored, 'authorStats'), { constructor: { n: 1 }, tostring: { n: 2 } });
 });
 
-// ------------------------------------------------------ up to version 1.7.0 --
+// ------------------------------------------------------ up to version 1.6.1 --
 
 test('a dataset in the old key is read as it is, and merged into the parts when both are there', () => {
   const d = clone(sample(40));

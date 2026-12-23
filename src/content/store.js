@@ -112,7 +112,7 @@
     const pending = {}; // edits not yet being written: { n, fn, at: the parts it touches }
     const timers = {};
     const due = new Set(); // datasets to be saved now
-    const old = new Set(); // datasets (also) stored the way versions up to 1.7.0 did, to be converted
+    const old = new Set(); // datasets (also) stored the way versions up to 1.6.1 did, to be converted
     const sizes = new Map(); // length of each stored part
     const unseen = new Map(); // our own writes whose change event hasn't arrived, by seq
     const heard = {}; // change events per dataset
@@ -342,7 +342,7 @@
         return;
       }
       measure(values, names);
-      if (values[key] != null) { // written by a tab still running a version up to 1.7.0
+      if (values[key] != null) { // written by a tab still running a version up to 1.6.1
         Data.absorb(key, data[key], values[key]);
         convertSoon(key);
       }
