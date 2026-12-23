@@ -223,10 +223,9 @@ test('a "Show more" that is a link, or belongs to the quoted post, is never pres
   const link = post({ more: 'a' });
   assert.equal(await Snap.expand(link, link.button), false);
   assert.equal(link.presses, 0);
-  const quoting = Snap.showMore(post({ more: null, quoteMore: true }));
-  assert.deepEqual(quoting, { own: null, quote: true });
+  assert.equal(Snap.showMore(post({ more: null, quoteMore: true })), null);
   const both = post({ quoteMore: true });
-  assert.deepEqual(Snap.showMore(both), { own: both.button, quote: true });
+  assert.equal(Snap.showMore(both), both.button);
 }));
 
 test('the text is not taken when X unloads the post, gives its place to another one or never answers', () => onPage(async (page) => {
@@ -240,4 +239,81 @@ test('the text is not taken when X unloads the post, gives its place to another 
   empty.onPress = () => { empty.button = null; page.tell(); }; // the button goes, the text doesn't come
   assert.equal(await Snap.expand(empty, { localName: 'button', click: () => empty.onPress() }), false);
   assert.equal(page.scrolled, 0);
+}));
+
+// ---------------------------------------------------------------- quoted post
+
+const LONG = 'A quoted post that is a good deal longer than what X shows of it, with a link example.com/a/very/long/p… in the middle ❤️ and an ending.';
+
+test('the whole text of a quoted post is taken only if it is the one on the page', () => {
+  assert.equal(Snap.wholeText(LONG.slice(0, 60), LONG), LONG);
+  assert.equal(Snap.wholeText(LONG.slice(0, 60) + '…', LONG), LONG, 'an ellipsis at the end');
+  assert.equal(Snap.wholeText(LONG.slice(0, 60).replace(/ /g, '\n '), LONG), LONG, 'other spaces');
+  assert.equal(Snap.wholeText(LONG.slice(0, 122).replace('❤️', '❤'), LONG), LONG, 'an emoji without its mark');
+  assert.equal(Snap.wholeText(LONG.slice(0, 80) + 'https://t.co/x', LONG), LONG, 'X cut off in a link');
+  assert.equal(Snap.wholeText(LONG.slice(0, 60), '@writer @other_1 ' + LONG), LONG, 'a reply, whose handles X leaves out');
+  assert.equal(Snap.wholeText('Ein übersetzter Beitrag, der ein gutes Stück länger ist als das, was X davon zeigt', LONG), null, 'a translation');
+  assert.equal(Snap.wholeText('A quoted post of another kind', LONG), null);
+  assert.equal(Snap.wholeText('', LONG), LONG, 'only a picture so far');
+});
+
+test('what X hides of an address is not taken for text', () => {
+  const text = (data) => ({ nodeType: 3, data });
+  const span = (hidden, ...childNodes) => ({ nodeType: 1, localName: 'span', getAttribute: () => (hidden ? 'true' : null), childNodes });
+  const img = { nodeType: 1, localName: 'img', alt: '👇' };
+  assert.equal(Snap.shownText(span(false, text('See '), img, span(false, span(true, text('https://')), text('example.com/a/long'), span(true, text('/address/of/a/page')), text('…')))), 'See 👇example.com/a/long…');
+});
+
+test('emoji are the pictures X draws, by its names for them', () => {
+  const name = (e) => Snap.emojiUrl(e).split('/').pop();
+  assert.equal(Snap.emojiUrl('👇'), 'https://abs.twimg.com/emoji/v2/svg/1f447.svg');
+  assert.deepEqual(['❤️', '👍🏽', '🇫🇷', '1️⃣', '👩‍💻', '🏳️‍🌈'].map(name),
+    ['2764.svg', '1f44d-1f3fd.svg', '1f1eb-1f1f7.svg', '31-20e3.svg', '1f469-200d-1f4bb.svg', '1f3f3-fe0f-200d-1f308.svg']);
+});
+
+/** A quoted post as X shows it: its text cut to some characters, and to some lines of those. */
+function quoting(shown, { lines = 5, more = false } = {}) {
+  const link = {};
+  const node = (localName, extra) => ({ nodeType: 1, localName, getAttribute: () => null, childNodes: [], className: '', parentElement: { closest: () => link }, style: { cssText: '' }, ...extra });
+  const text = (data) => ({ nodeType: 3, data });
+  const span = node('span', { className: 'x1', childNodes: [text(shown)] });
+  const el = node('div', {
+    childNodes: [span], clientHeight: Math.min(lines, 5) * 20, scrollHeight: lines * 20, querySelector: () => span,
+    replaceChildren(...kids) { this.childNodes = kids; },
+  });
+  const style = (css) => ({ cssText: css, display: '', clamp: '5', setProperty(k, v) { this.clamp = v; this.cssText += `;${k}:${v}`; } });
+  el.style = style('-webkit-line-clamp: 5');
+  const button = more && node('button', { style: style('') });
+  const article = { contains: (n) => n === link, querySelectorAll: (sel) => (sel.includes('show-more') ? [button].filter(Boolean) : [el]) };
+  const words = () => el.childNodes.map((n) => (n.localName === 'img' ? n.alt : n.textContent ?? n.childNodes[0].data)).join('');
+  return { article, el, span, button, words };
+}
+const withDocument = (fn) => {
+  global.document = { createElement: (localName) => ({ nodeType: 1, localName, childNodes: [], className: '', style: {} }) };
+  try { return fn(); } finally { delete global.document; }
+};
+
+test('a cut-off quoted post is whole while it is read, and X has its own back after that', () => withDocument(() => {
+  const q = quoting(LONG.slice(0, 60), { lines: 6, more: true });
+  const report = {};
+  const read = Snap.withWholeQuote(q.article, LONG, report, () => ({ words: q.words(), clamp: q.el.style.clamp, display: q.el.style.display, more: q.button.style.display, cls: q.el.childNodes[0].className }));
+  assert.deepEqual(read, { words: LONG, clamp: 'none', display: 'block', more: 'none', cls: 'x1' });
+  assert.deepEqual(report, { quoteCutOff: false, expanded: true });
+  assert.deepEqual([q.el.childNodes, q.el.style.cssText, q.button.style.cssText], [[q.span], '-webkit-line-clamp: 5', '']);
+  assert.throws(() => Snap.withWholeQuote(q.article, LONG, report, () => { throw new Error('no picture'); }), /no picture/);
+  assert.deepEqual([q.el.childNodes, q.el.style.cssText], [[q.span], '-webkit-line-clamp: 5'], 'also when reading fails');
+}));
+
+test('of a quoted post X sent no more of, what the page has is shown whole, and the message says if it is cut off', () => withDocument(() => {
+  const read = (q, full) => {
+    const report = {};
+    const got = Snap.withWholeQuote(q.article, full, report, () => ({ kids: q.el.childNodes, clamp: q.el.style.clamp }));
+    return { report, own: got.kids[0] === q.span, clamp: got.clamp };
+  };
+  const cut = LONG.repeat(3).slice(0, 280);
+  assert.deepEqual(read(quoting(cut, { lines: 7 }), null), { report: { quoteCutOff: true }, own: true, clamp: 'none' });
+  assert.deepEqual(read(quoting(cut, { lines: 7 }), cut), { report: { quoteCutOff: false, expanded: true }, own: true, clamp: 'none' });
+  assert.deepEqual(read(quoting('Short.', { lines: 1 }), 'Short.'), { report: { quoteCutOff: false }, own: true, clamp: '5' });
+  assert.deepEqual(read(quoting('Short.', { lines: 1 }), null), { report: { quoteCutOff: false }, own: true, clamp: '5' });
+  assert.deepEqual(read(quoting('Cut', { lines: 1, more: true }), null).report, { quoteCutOff: true });
 }));

@@ -975,10 +975,10 @@
     const lacks = [];
     if (missing) lacks.push(`${missing === 1 ? "One picture in it couldn't be loaded and is" : `${missing} pictures in it couldn't be loaded and are`} blank.`);
     if (cutOff) lacks.push('It stops at “Show more”: open the post to copy all of its text.');
-    else if (quoteCutOff) lacks.push('The post it quotes stops at “Show more”: open that one to copy all of its text.');
+    else if (quoteCutOff) lacks.push('The post it quotes is cut off: open that one to copy all of its text.');
     if (small) lacks.push('The post is very long, so its text is small in the image.');
     const did = how !== 'copied' ? "The browser didn't allow the clipboard, so the image was downloaded."
-      : `Post copied as an image${expanded ? ', with all of its text' : ''}.${lacks.length ? '' : ' Paste it into a message.'}`;
+      : `Post copied as an image${expanded && !cutOff && !quoteCutOff ? ', with all of its text' : ''}.${lacks.length ? '' : ' Paste it into a message.'}`;
     return { msg: [did, ...lacks].join(' '), ms: lacks.length ? TOAST_LONG_MS : TOAST_MS };
   }
 
@@ -988,7 +988,8 @@
     const ident = NS.dom.tweetIdentity(article);
     const fileName = ident ? `x-post-${ident.handle}-${ident.id}.png` : 'x-post.png';
     // Started before anything is awaited: the clipboard only accepts it while the click is fresh.
-    const copied = NS.snapshot.copy(article, { fileName });
+    const quoted = ident && handlers.quotedText ? handlers.quotedText(ident.id) : null;
+    const copied = NS.snapshot.copy(article, { fileName, quoted });
     const mine = ++copying;
     btn.setAttribute('aria-busy', 'true');
     // The first copy on a page loads X's fonts and the post's pictures: say it is under way, so nobody clicks again.
