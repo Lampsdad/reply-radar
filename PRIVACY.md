@@ -8,7 +8,7 @@ Reply Radar is a browser extension that runs entirely on your computer. It has n
 
 On `x.com` and `twitter.com` it reads the data X already sends your browser to show you posts, profiles and notifications (X's own API responses and the page itself). That includes which account is logged in, with its follower count and Premium status. It does not make extra requests to X to collect data, it does not read your messages or passwords, and it does not read any other website.
 
-Two things load files from X's own servers, as the page itself does: **Copy as image** re-reads the pictures and fonts of that post to draw the image in your tab (if X has cut the post off, it presses X's own **Show more** first, which unfolds text the page already has), and the panel shows the profile pictures of the posts it lists. The extension's own pages (the popup and the insights page) use fonts that come with the extension and load nothing from the network.
+Two things load files from X's own servers, as the page itself does: **Copy as image** re-reads the pictures and fonts of that post to draw the image in your tab (if X has cut the post off, it presses X's own **Show more** first, which unfolds text the page already has; the rest of a quoted post comes from what X sent with it, and X's pictures for the emoji in it are loaded), and the panel shows the profile pictures of the posts it lists. The extension's own pages (the popup and the insights page) use fonts that come with the extension and load nothing from the network.
 
 ## What it stores
 
