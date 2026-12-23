@@ -137,9 +137,9 @@
     return model;
   }
 
-  /** Keep the vocabulary and author table bounded. Mutates and returns model. */
-  function prune(model, maxVocab = 15000) {
-    if (!model) return model;
+  /** The words and authors over the limits, { words, handles }: they are kept bounded. */
+  function excess(model, maxVocab = 15000) {
+    const out = { words: [], handles: [] };
     ensure(model);
     const vocab = new Set([...Object.keys(model.pos), ...Object.keys(model.neg), ...Object.keys(model.bg)]);
     if (vocab.size > maxVocab) {
@@ -149,11 +149,7 @@
         return [t, p >= 2 ? 1 : 0, p + get(model.neg, t) + get(model.bg, t)];
       });
       rows.sort((a, b) => a[1] - b[1] || a[2] - b[2] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-      for (const [t] of rows.slice(0, vocab.size - Math.max(0, maxVocab))) {
-        delete model.pos[t];
-        delete model.neg[t];
-        delete model.bg[t];
-      }
+      out.words = rows.slice(0, vocab.size - Math.max(0, maxVocab)).map((r) => r[0]);
     }
     const handles = Object.keys(model.authors);
     if (handles.length > MAX_AUTHORS) {
@@ -162,10 +158,21 @@
         return Array.isArray(a) ? (a[0] || 0) + (a[1] || 0) : 0;
       };
       handles.sort((x, y) => total(x) - total(y) || (x < y ? -1 : x > y ? 1 : 0));
-      for (const h of handles.slice(0, handles.length - MAX_AUTHORS)) delete model.authors[h];
+      out.handles = handles.slice(0, handles.length - MAX_AUTHORS);
     }
+    return out;
+  }
+
+  /** Drop words and authors from the model. Mutates and returns it. */
+  function drop(model, { words, handles }) {
+    ensure(model);
+    for (const t of words) for (const cls of ['pos', 'neg', 'bg']) delete model[cls][t];
+    for (const h of handles) delete model.authors[h];
     return model;
   }
+
+  /** Keep the vocabulary and author table bounded. Mutates and returns model. */
+  const prune = (model, maxVocab) => (model ? drop(model, excess(model, maxVocab)) : model);
 
   // Lift of one token, or null when it has been seen fewer than 2 times overall.
   function tokenLift(model, t, nPos, nRef) {
@@ -263,6 +270,6 @@
     return { nPos: model.nPos || 0, nNeg: model.nNeg || 0, nBg: model.nBg || 0, vocab: vocab.size };
   }
 
-  NS.relevance = { tokenize, empty, add, remove, prune, score, suggestKeywords, stats, lift };
+  NS.relevance = { tokenize, empty, handleKey, add, remove, excess, drop, prune, score, suggestKeywords, stats, lift };
   if (typeof module === 'object' && module.exports) module.exports = NS.relevance;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

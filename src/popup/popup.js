@@ -2,11 +2,11 @@
   'use strict';
   // Firefox's browser namespace provides promises; older Chromium uses chrome.
   const ext = globalThis.browser ?? globalThis.chrome;
-  const { util: U, settings: Settings, learn: Learn } = window.Clout;
+  const { util: U, settings: Settings, learn: Learn, data: Data } = window.Clout;
   const $ = (sel) => document.querySelector(sel);
   const esc = U.escapeHtml;
 
-  const stored = await ext.storage.local.get(['settings', 'profile', 'replyLog', 'postLog', 'onboarding']);
+  const stored = await Data.get(['settings', 'profile', 'replyLog', 'postLog', 'onboarding']);
   const S = Settings.normalize(stored.settings);
   const me = Settings.effectiveMe(S, stored.profile);
   const data = Learn.forAccount(stored, me); // without what your other accounts posted
