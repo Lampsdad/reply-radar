@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { data: Data, edits: Edits, relevance: Relevance } = require('./load.js');
-const { wait, makeWorld, openSplitTab, stored, same, logReply, count } = require('./fake-browser.js');
+const { wait, makeWorld, openSplitTab, stored, plain, same, logReply, count } = require('./fake-browser.js');
 
 const vote = (tab, id, v, tok = ['one', 'two'], h = 'writer') => {
   const at = Date.now();
@@ -170,4 +170,24 @@ test('tabs that die at random while everybody votes lose nothing', async () => {
     same(b, last, `seed ${seed}`);
   }
   assert.ok(cut > 80, `${cut} tabs closed`);
+});
+
+test('a vote put aside while the data was still in the old format is made once that is converted', async () => {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (f, ms, ...args) => real(f, ms >= 3000 && ms < 20000 ? ms / 150 : ms, ...args);
+  try {
+    const b = makeWorld(3);
+    const relevance = Relevance.empty();
+    Relevance.add(relevance, ['one'], 'pos', 'writer', 1);
+    Object.assign(b.db, plain({ replyLog: { r1: { id: 'r1' } }, relevance }));
+    const entry = { v: 1, t: 5, h: 'writer', tok: ['one'] };
+    b.db['late:gone:1'] = { at: 5, op: 'vote', args: { id: '7', v: 1, at: 5, entry }, ids: { votes: ['7'], words: ['one'], handles: ['writer'] } };
+    const tab = await openMortalTab(b);
+    for (let i = 0; i < 200 && (b.db.relevance !== null || late(b).length); i++) await wait(20);
+    await b.quiet();
+    assert.equal(b.db.relevance, null);
+    assert.deepEqual([votes(b), late(b)], [{ 7: 1 }, []]);
+    assert.equal(stored(b).relevance.nPos, 3);
+    same(b, tab);
+  } finally { globalThis.setTimeout = real; }
 });

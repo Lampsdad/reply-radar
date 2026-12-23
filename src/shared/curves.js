@@ -202,11 +202,13 @@
    * Each endpoint is stored as a position on a log-age table of TABLE_N nodes
    * (index + fraction), so the loss interpolates ln F instead of computing it.
    */
-  function collectPairs(list) {
+  function* collectPairs(list) {
     const groups = Array.from({ length: BUCKETS.length + 1 }, () => []);
     let tLo = Infinity;
     let tHi = -Infinity;
+    let seen = 0;
     for (const tr of list) {
+      if (++seen % 500 === 0) yield;
       const s = tr && tr.s;
       if (!Array.isArray(s) || s.length < 2) continue;
       const bi = bucketIndex(tr.f);
@@ -240,6 +242,7 @@
     let p = 0;
     for (const g of groups) {
       for (let q = 0; q < g.length; q += 3, p++) {
+        if (p % 5000 === 4999) yield;
         locate(g[q], X.ia, X.fa, p);
         locate(g[q + 1], X.ib, X.fb, p);
         X.obs[p] = g[q + 2];
@@ -378,7 +381,7 @@
    */
   function* fitSteps(tracks, { now, fallbackT } = {}) {
     const list = Object.values(tracks || {});
-    const X = collectPairs(list);
+    const X = yield* collectPairs(list);
     yield;
     const fits = X.n >= MIN_PAIRS ? yield* fitShapes(X) : null;
     const shape = fits
@@ -389,7 +392,9 @@
     // Reach: lifetime views of posts old enough to judge = views / F(age), on the learned curve only.
     const shapeModel = { shape, buckets: shapes.map((s) => ({ shape: s })) };
     const logReach = BUCKETS.map(() => []);
+    let seen = 0;
     for (const tr of fits ? list : []) {
+      if (++seen % 500 === 0) yield;
       const s = tr && tr.s;
       if (!(tr && tr.f >= REACH_MIN_FOLLOWERS) || !Array.isArray(s) || s.length < 2) continue;
       const first = s[0]; // never thinned out or replaced (addSample)

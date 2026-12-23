@@ -81,9 +81,11 @@
     return out;
   }
 
-  function weightRows(log, models, S, now) {
+  function* weightRows(log, models, S, now) {
     const rows = [];
+    let seen = 0;
     for (const e of Object.values(log || {})) {
+      if (++seen % 100 === 0) yield;
       if (!e || !e.snapshot || !isSettled(e)) continue;
       const b = baseLog(e.snapshot, models, S);
       if (b == null || !Number.isFinite(b)) continue;
@@ -106,7 +108,9 @@
     const rows = [[], []];
     const groups = new Map();
     const folds = [];
-    for (const e of entries) {
+    yield;
+    for (const [i, e] of entries.entries()) {
+      if (i % 50 === 49) yield;
       const bases = fields.map((field) => baseLog(e.snapshot, { curve, field }, S));
       if (bases.some((b) => b == null || !Number.isFinite(b))) continue;
       const key = e.parentId || e.id;
@@ -167,6 +171,7 @@
         c: e.createdAt, v: e.metrics.views || 0, o: e.metrics.observedAt,
         niche: e.snapshot && e.snapshot.niche != null ? e.snapshot.niche : null,
       }));
+    yield;
     const ownPosts = Object.values(NS.reach.withLegacy(data))
       .filter((p) => p && p.createdAt && p.metrics)
       .map((p) => ({ c: p.createdAt, v: p.metrics.views || 0, o: p.metrics.observedAt }));
@@ -181,16 +186,16 @@
     const models = emptyModels();
     if (S.useLearning) {
       models.curve = yield* NS.curves.fitSteps(data.curveTracks || {}, { now, fallbackT: S.lifespanMin });
+      yield;
       // Exclude our own reply outcomes from the independently learned field;
       // otherwise they could leak into its held-out evaluation below.
       const ownIds = new Set(Object.keys(data.replyLog || {}));
       for (const e of Object.values(data.replyLog || {})) if (e && e.id) ownIds.add(String(e.id));
-      const others = Object.fromEntries(Object.entries(data.threadObs || {}).filter(([id]) => !ownIds.has(id)));
       yield;
-      const field = yield* NS.field.fitSteps(others, (age, f) => NS.curves.F(models.curve, age, f, S.lifespanMin), S);
+      const field = yield* NS.field.fitSteps(data.threadObs, (age, f) => NS.curves.F(models.curve, age, f, S.lifespanMin), S, ownIds);
       models.field = yield* selectField(data.replyLog, models.curve, field, S, now);
       yield;
-      models.weights = yield* NS.weights.fitSteps(weightRows(data.replyLog, models, S, now), { now });
+      models.weights = yield* NS.weights.fitSteps(yield* weightRows(data.replyLog, models, S, now), { now });
       yield;
     }
     // Posts first read after 72h get a 24–72h reading estimated along the view curve (reach.observation).

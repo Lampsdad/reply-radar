@@ -385,10 +385,9 @@
     const intervals = followerIntervals(followerLog);
     const nicheCol = (p) => (p.niche === 1 || p.niche === true ? 0 : p.niche === 0 || p.niche === false ? 1 : 2);
     // Columns: 0 niche replies, 1 off-niche replies, 2 unknown-niche replies, 3 own posts.
-    const posts = [
-      ...prepPosts(replies, now, nicheCol),
-      ...prepPosts(ownPosts, now, () => 3),
-    ].sort((a, b) => a.c - b.c);
+    const prepared = prepPosts(replies, now, nicheCol);
+    yield;
+    const posts = [...prepared, ...prepPosts(ownPosts, now, () => 3)].sort((a, b) => a.c - b.c);
     yield;
     const rows = yield* exposureRows(posts, intervals, 4);
     const y = intervals.map((iv) => iv.gain);
@@ -414,8 +413,10 @@
     // that, and enough reply views for the rates to mean anything.
     if (intervals.length < 8 || replyViews < 2000) return result;
 
+    yield;
     // Split fit: niche / off / unknown replies, own posts, baseline per day (±).
     const b = nnls(rows.map((r, i) => [r[0], r[1], r[2], r[3], days[i], -days[i]]), y);
+    yield;
     // Pooled fit: all replies in one column, for the overall rate.
     const bp = nnls(rows.map((r, i) => [r[0] + r[1] + r[2], r[3], days[i], -days[i]]), y);
     // A rate per 1000 views is only reported with at least 1000 such views behind it.

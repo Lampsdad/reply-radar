@@ -167,20 +167,52 @@
     return match;
   }
 
-  /**
-   * Run a generator to its end and return its result. The slow model fits are generators that stop every few
-   * milliseconds of work, so that an X tab can do them a little at a time (content/main.js, refit).
-   */
+  // What takes long with a lot of data (reading it, fitting the models) is written as generators that stop every
+  // few milliseconds of work. `finish` runs one to its end and returns its result.
   function finish(steps) {
     for (;;) {
       const { done, value } = steps.next();
       if (done) return value;
     }
   }
+  /**
+   * Run a generator a slice at a time, for X to stay usable, and resolve with its result. pause: how long the page
+   * has to itself between two slices, ms; with 0 only what is waiting to be done gets its turn.
+   */
+  const SLICE_MS = 12;
+  function paced(steps, pause = 0) {
+    return new Promise((resolve, reject) => {
+      const slice = () => {
+        try {
+          const until = performance.now() + SLICE_MS;
+          let step;
+          do step = steps.next(); while (!step.done && performance.now() < until);
+          if (step.done) resolve(step.value);
+          else nextTurn(slice, pause);
+        } catch (err) {
+          reject(err);
+        }
+      };
+      slice();
+    });
+  }
+  // Browsers hold back timers: a chain of them by 4 ms each, and in a tab in the background by a second. Not messages.
+  function nextTurn(fn, ms) {
+    if ((ms && !document.hidden) || typeof MessageChannel !== 'function') {
+      setTimeout(fn, ms);
+      return;
+    }
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      fn();
+    };
+    port2.postMessage(0);
+  }
 
   NS.util = {
     snowflakeTime, clamp, median, mean, fmtNum, countOf, fmtAge, fmtAgo, escapeHtml, langName, escapeRe, isPlainObject, normHandle, parseList,
-    foldText, keywordMatcher, WORD_START, WORD_END, finish,
+    foldText, keywordMatcher, WORD_START, WORD_END, finish, paced,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.util;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
