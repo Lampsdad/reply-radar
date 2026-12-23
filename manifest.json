@@ -71,6 +71,7 @@
         "src/shared/reach.js",
         "src/shared/scoring.js",
         "src/shared/learn.js",
+        "src/shared/data.js",
         "src/content/dom.js",
         "src/content/store.js",
         "src/content/snapshot.js",

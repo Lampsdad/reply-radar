@@ -7,7 +7,7 @@
   const ext = globalThis.browser ?? globalThis.chrome;
   const {
     util: U, settings: Settings, learn: Learn, scoring: Scoring,
-    curves: Curves, field: Field, weights: Weights, relevance: Relevance, coach: Coach, reach: Reach,
+    curves: Curves, field: Field, weights: Weights, relevance: Relevance, coach: Coach, reach: Reach, data: Data,
   } = window.Clout;
   const $ = (sel) => document.querySelector(sel);
   const esc = U.escapeHtml;
@@ -29,7 +29,7 @@
   let models;
 
   async function loadAll() {
-    const d = await ext.storage.local.get(['settings', 'profile', 'onboarding', ...DATA_KEYS]);
+    const d = await Data.get(['settings', 'profile', 'onboarding', ...DATA_KEYS]);
     S = Settings.normalize(d.settings);
     profile = d.profile || {};
     onboarding = d.onboarding || null;
@@ -805,7 +805,7 @@
   // so later buttons don't build on the old settings.
 
   $('#export').addEventListener('click', async () => {
-    const all = await ext.storage.local.get(null);
+    const all = Data.wholeOf(await ext.storage.local.get(null));
     for (const k of ['__rrWriter', Settings.LINK_KEY, 'onboarding']) delete all[k]; // bookkeeping of this browser
     const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), app: 'reply-radar', ...all })], { type: 'application/json' });
     const a = document.createElement('a');
@@ -872,14 +872,14 @@
     if (myHandle && !out.profile && (profile.handleL || '') !== myHandle.toLowerCase()) out.profile = { handleL: myHandle.toLowerCase(), handle: myHandle };
     if (Settings.onboardingPending(onboarding, logged) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
     typing = null;
-    await ext.storage.local.set(out);
+    await ext.storage.local.set(Data.toStorage(out));
     await reloadAll();
     toast('Backup restored');
   }
 
   $('#reset-learning').addEventListener('click', async () => {
     if (!confirm('Forget the learned view curves, reply visibility, interests, ratings and author stats? Your reply log and settings are kept.')) return;
-    await ext.storage.local.set({ curveTracks: {}, threadObs: {}, relevance: Relevance.empty(), authorStats: {} });
+    await ext.storage.local.set(Data.toStorage({ curveTracks: {}, threadObs: {}, relevance: Relevance.empty(), authorStats: {} }));
     await reloadAll();
     toast('Learned models reset');
   });
@@ -894,8 +894,8 @@
   $('#clear-log').addEventListener('click', async () => {
     const { whose, kept } = clearing('replyLog');
     if (!confirm(`Delete every logged reply${whose} and the calibration learned from them?${kept} This cannot be undone.`)) return;
-    const { replyLog } = await ext.storage.local.get('replyLog');
-    await ext.storage.local.set({ replyLog: theirs(replyLog) });
+    const { replyLog } = await Data.get(['replyLog']);
+    await ext.storage.local.set(Data.toStorage({ replyLog: theirs(replyLog) }));
     await reloadAll();
     toast('Reply log cleared');
   });
@@ -903,9 +903,10 @@
   $('#clear-posts').addEventListener('click', async () => {
     const { whose, kept } = clearing('postLog');
     if (!confirm(`Delete every logged original and quote post${whose}, including legacy post counts?${kept} This cannot be undone.`)) return;
-    const { postLog, myPosts = {} } = await ext.storage.local.get(['postLog', 'myPosts']);
+    const { postLog, myPosts = {} } = await Data.get(['postLog', 'myPosts']);
     const mine = Learn.forAccount({ postLog, myPosts }, Settings.effectiveMe(S, profile)).myPosts;
-    await ext.storage.local.set({ postLog: theirs(postLog), myPosts: Object.fromEntries(Object.entries(myPosts).filter(([id]) => !Object.hasOwn(mine, id))) });
+    const rest = Object.fromEntries(Object.entries(myPosts).filter(([id]) => !Object.hasOwn(mine, id)));
+    await ext.storage.local.set(Data.toStorage({ postLog: theirs(postLog), myPosts: rest }));
     await reloadAll();
     toast('Post and quote log cleared');
   });
@@ -941,7 +942,7 @@
     if (area !== 'local') return;
     if (changes.settings) newest = changes.settings.newValue || null;
     if (reloadTimer) return;
-    if (!Object.keys(changes).some((k) => k === 'settings' || k === 'profile' || k === 'onboarding' || DATA_KEYS.includes(k))) return;
+    if (!Object.keys(changes).some((k) => k === 'settings' || k === 'profile' || k === 'onboarding' || DATA_KEYS.includes(Data.keyOf(k)))) return;
     reloadTimer = setTimeout(async () => {
       reloadTimer = 0;
       await reloadAll();

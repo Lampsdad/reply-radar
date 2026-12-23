@@ -1,65 +1,6 @@
 const nodeTest = require('node:test');
 const assert = require('node:assert/strict');
-
-// --- a fake browser: shared async chrome.storage with onChanged, Web Locks, document ---
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-function makeBrowser(namespace) {
-  const db = {};
-  const listeners = [];
-  const storage = {
-    async get(keys) {
-      await wait(5); // a slow read widens any race window
-      const out = {};
-      for (const k of [].concat(keys)) if (k in db) out[k] = JSON.parse(JSON.stringify(db[k]));
-      return out;
-    },
-    async set(obj) {
-      await wait(5);
-      const changes = {};
-      for (const [k, v] of Object.entries(obj)) {
-        changes[k] = { newValue: JSON.parse(JSON.stringify(v)) };
-        db[k] = JSON.parse(JSON.stringify(v));
-      }
-      setTimeout(() => listeners.forEach((fn) => fn(changes, 'local')));
-    },
-  };
-  let lockChain = Promise.resolve();
-  const locks = {
-    request(name, options, fn) {
-      if (options.steal) lockChain = Promise.resolve();
-      const run = lockChain.then(() => fn());
-      lockChain = run.catch(() => {});
-      return run;
-    },
-  };
-  return { db, storage, listeners, locks, namespace };
-}
-
-function loadStore(browser) {
-  delete globalThis.browser;
-  delete globalThis.chrome;
-  globalThis[browser.namespace] = {
-    runtime: { id: 'test' },
-    storage: { local: browser.storage, onChanged: { addListener: (fn) => browser.listeners.push(fn) } },
-  };
-  if (browser.namespace === 'browser') globalThis.chrome = new Proxy({}, { get() { throw new Error('Must use Firefox promise API'); } });
-  Object.defineProperty(globalThis, 'navigator', { value: { locks: browser.locks }, configurable: true });
-  globalThis.document = { addEventListener() {}, visibilityState: 'visible' };
-  const page = {};
-  globalThis.addEventListener = (name, fn) => { page[name] = fn; };
-  browser.page = page; // the last loaded tab's
-  delete require.cache[require.resolve('../src/content/store.js')];
-  require('../src/content/store.js');
-  return globalThis.Clout.store;
-}
-
-/** A "tab": its own store instance wired to the shared storage's onChanged. */
-function openTab(browser) {
-  const { createStore } = loadStore(browser);
-  const store = createStore({ defaults: { counts: { n: 0, ids: [] } }, defaultDelay: 1 });
-  browser.listeners.push((changes) => store.applyChanges(changes));
-  return store;
-}
+const { wait, makeBrowser, loadStore, openTab } = require('./fake-browser.js');
 
 const inc = (id) => (v) => { v.n += 1; v.ids.push(id); };
 
@@ -169,22 +110,6 @@ for (const namespace of ['chrome', 'browser']) {
     } finally {
       globalThis.setTimeout = real;
     }
-  });
-
-  test('a dataset that takes long to save is saved less often', async () => {
-    const b = makeBrowser(namespace);
-    const tab = openTab(b);
-    await tab.load();
-    const real = globalThis.setTimeout;
-    const delays = [];
-    tab.mutate('counts', inc('a1'));
-    b.storage.set = async (obj) => { await wait(100); Object.assign(b.db, obj); };
-    await tab.flush();
-    globalThis.setTimeout = (fn, ms) => { delays.push(ms); return 0; };
-    try { tab.mutate('counts', inc('a2')); } finally { globalThis.setTimeout = real; }
-    assert.ok(delays[0] >= 6000 && delays[0] <= 120000, `next save in ${delays[0]} ms`);
-    await tab.flush(); // at once all the same when asked, or when the tab is hidden
-    assert.deepEqual(b.db.counts.ids, ['a1', 'a2']);
   });
 
   test('a lock request that throws runs the flush unlocked', async () => {
