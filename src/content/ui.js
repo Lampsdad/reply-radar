@@ -765,12 +765,16 @@
 
   let copying = 0; // counts copies, so an older one doesn't announce itself over a newer one
 
-  /** What the toast says about a finished copy, including what the picture lacks. */
-  function copyMessage({ how, missing, cutOff }) {
-    const did = how === 'copied' ? 'Post copied as an image.' : "The browser didn't allow the clipboard, so the image was downloaded.";
-    if (missing) return `${did} ${missing === 1 ? "One picture in it couldn't be loaded and is" : `${missing} pictures in it couldn't be loaded and are`} blank.`;
-    if (cutOff) return `${did} It stops at “Show more”: open the post to copy all of its text.`;
-    return how === 'copied' ? `${did} Paste it into a message.` : did;
+  /** What the toast says about a finished copy, including what the picture lacks, and for how long. */
+  function copyMessage({ how, missing, cutOff, quoteCutOff, small, expanded }) {
+    const lacks = [];
+    if (missing) lacks.push(`${missing === 1 ? "One picture in it couldn't be loaded and is" : `${missing} pictures in it couldn't be loaded and are`} blank.`);
+    if (cutOff) lacks.push('It stops at “Show more”: open the post to copy all of its text.');
+    else if (quoteCutOff) lacks.push('The post it quotes stops at “Show more”: open that one to copy all of its text.');
+    if (small) lacks.push('The post is very long, so its text is small in the image.');
+    const did = how !== 'copied' ? "The browser didn't allow the clipboard, so the image was downloaded."
+      : `Post copied as an image${expanded ? ', with all of its text' : ''}.${lacks.length ? '' : ' Paste it into a message.'}`;
+    return { msg: [did, ...lacks].join(' '), ms: lacks.length ? TOAST_LONG_MS : TOAST_MS };
   }
 
   async function copyPost(btn) {
@@ -789,7 +793,8 @@
       if (done.how === 'replaced') return; // another post was copied meanwhile; that copy reports for itself
       btn.classList.add('done');
       setTimeout(() => btn.classList.remove('done'), COPY_DONE_MS);
-      toast.show(copyMessage(done), { ms: done.missing || done.cutOff ? TOAST_LONG_MS : TOAST_MS });
+      const { msg, ms } = copyMessage(done);
+      toast.show(msg, { ms });
     } catch (err) {
       console.debug('[Reply Radar] copy as image failed', err);
       if (mine === copying) toast.show("Couldn't make an image of this post. Try again once it has loaded.", { ms: TOAST_LONG_MS });
