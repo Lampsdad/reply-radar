@@ -105,18 +105,31 @@ for (const namespace of ['chrome', 'browser']) {
   });
 }
 
+/** background.js as the browser runs it: Firefox loads its scripts by the manifest, Chrome only this one. */
+function background(namespace, db, { opened = [], fail = false } = {}) {
+  const on = {};
+  const listen = (name) => ({ addListener(fn) { on[name] = fn; } });
+  const c = vm.createContext({ navigator: { languages: ['de-DE', 'en'] }, [namespace]: {
+    storage: { local: {
+      async get() { return structuredClone(db); },
+      async set(v) { if (fail) throw new Error('disk full'); Object.assign(db, structuredClone(v)); },
+    } },
+    runtime: { getURL: (f) => f, onInstalled: listen('installed'), onMessage: listen('message') },
+    tabs: { create({ url }) { opened.push(url); } },
+  } });
+  const scripts = manifest.background.scripts.slice(0, -1);
+  if (namespace === 'chrome') c.importScripts = (...files) => { for (const f of files) vm.runInContext(read('src/' + f), c); };
+  else for (const f of scripts) vm.runInContext(read(f), c);
+  vm.runInContext(read('src/background.js'), c);
+  const send = (message) => new Promise((resolve) => { if (on.message(message, {}, resolve) !== true) resolve('not for us'); });
+  return { installed: (reason) => on.installed({ reason }), send };
+}
+
 test('an update marks a first import that was running as cut off, and leaves finished setups alone', async () => {
   const run = async (reason, onboarding) => {
     const db = { onboarding };
-    let installed;
     const opened = [];
-    const c = vm.createContext({ navigator: { languages: ['de-DE', 'en'] }, chrome: {
-      storage: { local: { async get() { return structuredClone(db); }, async set(v) { Object.assign(db, structuredClone(v)); } } },
-      runtime: { getURL: (f) => f, onInstalled: { addListener(fn) { installed = fn; } } },
-      tabs: { create({ url }) { opened.push(url); } },
-    } });
-    vm.runInContext(read('src/background.js'), c);
-    await installed({ reason });
+    await background('chrome', db, { opened }).installed(reason);
     return { db, opened };
   };
   const cut = await run('update', { done: false, how: 'importing', at: 5 });
@@ -127,3 +140,17 @@ test('an update marks a first import that was running as cut off, and leaves fin
   const fresh = await run('install');
   assert.deepEqual([fresh.db.settings, fresh.opened.length], [{ languages: ['de', 'en'] }, 1]);
 });
+
+for (const namespace of ['chrome', 'browser']) {
+  test(`${namespace}: the background stores what an X page asks it to, and says when it couldn't`, async () => {
+    const db = { settings: { myHandle: 'portable', dimThreshold: 30 } };
+    const bg = background(namespace, db);
+    assert.equal(await bg.send({ putAside: { 'late:a:1': { op: 'vote' } } }), true);
+    assert.deepEqual(db['late:a:1'], { op: 'vote' });
+    // Two patches at the same time, as from two tabs.
+    assert.deepEqual(await Promise.all([bg.send({ saveSettings: { dimThreshold: 40 } }), bg.send({ saveSettings: { favoriteAuthors: ['someone'] } })]), [true, true]);
+    assert.deepEqual([db.settings.myHandle, db.settings.dimThreshold, [...db.settings.favoriteAuthors]], ['portable', 40, ['someone']]);
+    for (const other of [null, {}, { toString: 1 }, { somethingElse: 1 }]) assert.equal(await bg.send(other), 'not for us');
+    assert.equal(await background(namespace, {}, { fail: true }).send({ putAside: { 'late:a:1': {} } }), false);
+  });
+}

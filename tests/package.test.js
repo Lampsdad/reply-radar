@@ -22,7 +22,7 @@ test('each ZIP has the runtime files and a manifest that only holds what its bro
     const chrome = read(`reply-radar-chrome-${version}.zip`);
     const amo = read(`store/reply-radar-amo-${version}.1.zip`);
 
-    assert.deepStrictEqual(firefox.manifest.background, { scripts: ['src/background.js'] });
+    assert.deepStrictEqual(firefox.manifest.background, { scripts: ['src/shared/util.js', 'src/shared/settings.js', 'src/background.js'] });
     assert.deepStrictEqual(firefox.manifest.browser_specific_settings.gecko, gecko);
     assert.deepStrictEqual([firefox.manifest.version, chrome.manifest.version], [version, version]);
 
@@ -40,7 +40,7 @@ test('each ZIP has the runtime files and a manifest that only holds what its bro
       assert.deepStrictEqual(names, firefox.names);
       assert.ok(names.every((n) => /^(manifest\.json|LICENSE|src\/|icons\/)/.test(n)), names.join());
       const used = [manifest.action.default_popup, manifest.options_ui.page, ...Object.values(manifest.icons),
-        ...manifest.content_scripts.flatMap((c) => [...c.js, ...(c.css || [])])];
+        ...(manifest.background.scripts || [manifest.background.service_worker]), ...manifest.content_scripts.flatMap((c) => [...c.js, ...(c.css || [])])];
       for (const file of used) assert.ok(names.includes(file), `${file} is missing`);
     }
   } finally {

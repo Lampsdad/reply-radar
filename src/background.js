@@ -1,8 +1,22 @@
-// Runs once per browser start (and on install). On a fresh install it opens the insights
-// page on its welcome screen, which asks what you post about and offers to import your history
-// from X before anything else (see options.js, welcome).
+// On a fresh install it opens the insights page on its welcome screen, which asks what you post about and offers to
+// import your history from X before anything else (see options.js, welcome). And it stores what an X page can't be
+// sure to get done itself, because you may close it the next moment.
 // Firefox's browser namespace provides promises; older Chromium uses chrome.
 const ext = globalThis.browser ?? globalThis.chrome;
+// Firefox loads these by the manifest.
+if (typeof importScripts === 'function') importScripts('shared/util.js', 'shared/settings.js');
+
+/** Messages from X pages: true once it is stored. */
+const REQUESTS = {
+  putAside: (edits) => ext.storage.local.set(edits), // edits you would miss (shared/edits.js), under keys of their own
+  saveSettings: (patch) => Clout.settings.save(patch),
+};
+ext.runtime.onMessage.addListener((message, sender, respond) => {
+  const [name] = Object.keys(message || {});
+  if (!Object.hasOwn(REQUESTS, name)) return undefined;
+  REQUESTS[name](message[name]).then(() => respond(true), () => respond(false));
+  return true; // the answer follows
+});
 
 // A new install also starts "Languages you reply in" at the browser's language(s), so posts in
 // other languages score lower; Settings can change or clear it.

@@ -11,6 +11,7 @@ require('../src/shared/coach.js');
 require('../src/shared/reach.js');
 require('../src/shared/scoring.js');
 require('../src/shared/learn.js');
+require('../src/shared/edits.js');
 require('../src/shared/data.js');
 
 module.exports = globalThis.Clout;

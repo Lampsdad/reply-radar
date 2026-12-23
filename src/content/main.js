@@ -20,7 +20,6 @@
   const MAX_SEEN = 20000;
   const RECENT_PER_AUTHOR = 30; // post ids remembered per author so posting hours aren't double-counted
   const MAX_BG_IDS = 3000;
-  const MAX_POS_IDS = 3000; // replies already counted as "posts like this", across tabs and sessions
   // Settings that change what the learned models are; other settings only need a repaint.
   const MODEL_SETTINGS = ['useLearning', 'useRelevance', 'lifespanMin', 'replyShare', 'competitionK', 'competitionExp', 'premiumCompetitionFactor', 'myHandle', 'nicheKeywords', 'topicFocus', 'myFollowersOverride'];
   const MAX_FOLLOWER_POINTS = 5000; // per account
@@ -117,9 +116,14 @@
     try { await ext.storage.local.remove(key); } catch (_) { /* extension reloaded */ }
   }
   // Takes effect here at once; storage gets the patch only, on top of what other tabs have saved by then.
-  function saveSettings(patch) {
+  // background.js stores it: that happens even if you close this tab the next moment.
+  async function saveSettings(patch) {
     state.settings = Settings.normalize({ ...state.settings, ...patch });
-    return alive() ? Settings.save(patch).catch(() => {}) : Promise.resolve();
+    if (!alive()) return;
+    try {
+      if (await ext.runtime.sendMessage({ saveSettings: patch })) return;
+    } catch (_) { /* nobody there: do it here */ }
+    await Settings.save(patch).catch(() => {});
   }
 
   const me = () => Settings.effectiveMe(state.settings, state.profile);
@@ -582,6 +586,13 @@
   /** Log one of your replies. True if its reply-time score had to be rebuilt just now. */
   function recordMyReply(t, isCreate, batch, earlier = new Map()) {
     const prev = ownGet(D.replyLog, t.id);
+    // What is noted as you reply can't be read again later, unlike what an import finds.
+    const justNow = !prev && (isCreate || Date.now() - t.createdAt < LATE_SNAPSHOT_MS);
+    const log = (op, args, ids) => {
+      const { key, run } = NS.edits.OPS[op];
+      if (justNow) store.record(op, args, ids);
+      else store.mutate(key, (v) => run(v, args), ids);
+    };
     const parent = batch.get(t.inReplyToId) || state.cache.get(t.inReplyToId);
     const text = t.displayText != null ? t.displayText : t.text || '';
     const patch = {
@@ -604,17 +615,9 @@
     // Replying is the strongest "I want posts like this" signal.
     if (!prev && parent && state.settings.useRelevance) {
       const tokens = Relevance.tokenize(parent.text);
-      const id = t.id;
-      store.mutate('relevance', (m) => {
-        // Two tabs can both see this reply before either has saved it: count it once.
-        m.posIds = Array.isArray(m.posIds) ? m.posIds : [];
-        if (m.posIds.includes(id)) return;
-        m.posIds.push(id);
-        if (m.posIds.length > MAX_POS_IDS) m.posIds.splice(0, m.posIds.length - MAX_POS_IDS);
-        Relevance.add(m, tokens, 'pos', parent.handle, 1);
-      }, { words: tokens, handles: [Relevance.handleKey(parent.handle)], lists: ['posIds'] });
+      log('interest', { id: t.id, tokens, handle: parent.handle }, { words: tokens, handles: [Relevance.handleKey(parent.handle)], lists: ['posIds'] });
     }
-    store.mutate('replyLog', (log) => { log[t.id] = Learn.mergeReply(log[t.id], patch); }, [t.id]);
+    log('reply', { id: t.id, patch }, [t.id]);
     dropEntries('replyLog', Learn.excess(D.replyLog));
     if (patch.parentId) state.replied.add(patch.parentId);
     if (!prev || patch.snapshot) {
@@ -794,22 +797,9 @@
     const v = action === 'up' ? 1 : action === 'down' ? -1 : 0;
     if ((prev ? prev.v : 0) === v) return;
     if (!t && !prev) return; // post no longer cached and nothing to undo
-    const entry = v ? { v, t: Date.now(), h: t ? t.handle : prev.h, tok: t ? Relevance.tokenize(t.text) : prev.tok || [] } : null;
-    // The vote and its effect on the counts live in one key, and the change is
-    // worked out against the stored vote at replay, so tabs can't double-apply it.
-    // 👍/👎 count double compared to the implicit signal of replying.
-    store.mutate('relevance', (m) => {
-      m.fb = m.fb || {};
-      const old = hasOwn(m.fb, id) ? m.fb[id] : null;
-      if ((old ? old.v : 0) === v) return;
-      if (old) Relevance.remove(m, old.tok || [], old.v > 0 ? 'pos' : 'neg', old.h, 2);
-      if (entry) {
-        Relevance.add(m, entry.tok, v > 0 ? 'pos' : 'neg', entry.h, 2);
-        m.fb[id] = entry;
-      } else {
-        delete m.fb[id];
-      }
-    }, {
+    const at = Date.now();
+    const entry = v ? { v, t: at, h: t ? t.handle : prev.h, tok: t ? Relevance.tokenize(t.text) : prev.tok || [] } : null;
+    store.record('vote', { id, v, at, entry }, {
       votes: [id],
       words: [...(prev ? prev.tok || [] : []), ...(entry ? entry.tok : [])],
       handles: [prev, entry].map((e) => e && Relevance.handleKey(e.h)),
@@ -979,12 +969,6 @@
     return null;
   }
 
-    /** All of the text of the post that this one quotes, as X shows text. Null if there is none, or X hasn't sent it here. */
-    quotedText(id) {
-      const t = state.cache.get(id);
-      const q = t && t.quotedId ? state.cache.get(t.quotedId) : null;
-      return q && q.source === 'gql' ? Parser.readable(q.displayText, q.links) : null;
-    },
   const handlers = {
     onCollapse(collapsed) {
       saveSettings({ panelCollapsed: collapsed });
@@ -1007,6 +991,12 @@
       return null;
     },
     onFeedback,
+    /** All of the text of the post that this one quotes, as X shows text. Null if there is none, or X hasn't sent it here. */
+    quotedText(id) {
+      const t = state.cache.get(id);
+      const q = t && t.quotedId ? state.cache.get(t.quotedId) : null;
+      return q && q.source === 'gql' ? Parser.readable(q.displayText, q.links) : null;
+    },
   };
 
   // -------------------------------------------------------------- catch-up --
