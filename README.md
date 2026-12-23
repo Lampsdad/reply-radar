@@ -91,7 +91,7 @@ Everything is adjustable later under **Insights → Settings**: your handle, fol
 - **Hover a badge** for the breakdown: how much of the post's audience is still to come, how many replies are ahead of yours, every boost or penalty (learned ones are marked) and a likely range.
 - **Click a badge** to pin it and teach it: **More like this**, **Not for me** (also hides the post), **Favorite** or **Ignore** the author. A second click takes each of them back.
 - **Dimming** fades posts below the threshold (25 by default) so good ones stand out.
-- **The Reply Radar panel** ranks the best posts you've scrolled past. Click one to jump to it (Ctrl/⌘-click opens it in a new tab); drag the header to move it. One slot may be a *Wildcard*, a decent post of a kind you rarely reply to, so the model keeps learning.
+- **The Reply Radar panel** ranks the best posts you've scrolled past. Click one to jump to it (Ctrl/⌘-click opens it in a new tab); drag the header to move it. In a window too narrow for it, it shrinks to a small button with the number of posts worth a reply: click it for the list, and pick a post, click elsewhere or press Escape to put it away. One slot may be a *Wildcard*, a decent post of a kind you rarely reply to, so the model keeps learning.
 - **The camera button** at the end of each post's action bar copies the post as a PNG, drawn in the tab from what X already loaded, without Reply Radar's badge. The picture shows what the timeline shows: open a post first if X cuts it off with **Show more**.
 
 The badges, panel and tooltip follow X's Light, Dim or Lights out theme. Every piece can be switched off in the popup or in Settings.

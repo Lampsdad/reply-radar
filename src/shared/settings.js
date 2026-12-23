@@ -30,7 +30,7 @@
     showPanel: true,
     showCopyButton: true, // camera button that copies a post as an image
     panelCollapsed: false,
-    panelPos: null, // { right, bottom } in px
+    panelPos: null, // where you dragged the panel: { right, bottom } in px, beside: it was next to the posts, not on top of them
     maxAgeHours: 24,
 
     // Model (advanced)
@@ -168,7 +168,7 @@
     if (!['boost', 'strict', 'off'].includes(s.topicFocus)) s.topicFocus = DEFAULTS.topicFocus;
     for (const k of ['showBadges', 'dimLowScores', 'showPanel', 'showCopyButton', 'panelCollapsed', 'useLearning', 'useRelevance', 'exploration']) s[k] = !!s[k];
     const pos = s.panelPos;
-    s.panelPos = pos && Number.isFinite(pos.right) && Number.isFinite(pos.bottom) ? { right: pos.right, bottom: pos.bottom } : null;
+    s.panelPos = pos && Number.isFinite(pos.right) && Number.isFinite(pos.bottom) ? { right: pos.right, bottom: pos.bottom, beside: pos.beside === true } : null;
     return s;
   }
 

@@ -113,3 +113,10 @@ test('while the first import runs, setup is not over', () => {
   assert.equal(settings.onboardingPending(lost, {}, now), true, 'nothing imported: ask again');
   assert.equal(settings.importing({ done: true, how: 'imported', at: now }, now), false);
 });
+
+test('the place you dragged the panel to is kept with whether it was beside the posts', () => {
+  assert.equal(normalize({}).panelPos, null);
+  assert.deepEqual(normalize({ panelPos: { right: 300, bottom: 200, beside: true } }).panelPos, { right: 300, bottom: 200, beside: true });
+  assert.deepEqual(normalize({ panelPos: { right: 300, bottom: 200 } }).panelPos, { right: 300, bottom: 200, beside: false }, 'saved by an older version');
+  for (const bad of [{ right: 'x', bottom: 2 }, 5, {}]) assert.equal(normalize({ panelPos: bad }).panelPos, null);
+});

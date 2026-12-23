@@ -407,15 +407,78 @@
   }
 
   // ----------------------------------------------------------------- panel --
+  // It belongs over X's right column. Where X has too little room beside the posts for it, it is narrower; where it
+  // has none, only a small button is left, and the list opens over the page when you ask for it.
+
+  const PANEL_WIDTH = 360; // these three as in content.css
+  const PANEL_RIGHT = 24;
+  const PANEL_BOTTOM = 144;
+  const PANEL_MIN_WIDTH = 280; // still room for an author, two lines of text and the views
+  const PANEL_GAP = 12; // to the posts and to the window's edge, where it is narrower than it could be
+  const BUTTON_WIDTH = 40;
+  const BUTTON_EDGE = 16;
+  const LIST_BOTTOM = 84; // the opened list stays clear of a message under it
+  const WIDE_WINDOW = 1100; // from here on X has room for the panel, whatever it shows
+  const RESIZE_SETTLE_MS = [200, 800]; // after a resize X moves its columns a moment later, sometimes in two steps
+
+  /** Does the whole panel, `right` px from the window's edge (or as close as it fits), cover the posts? */
+  function coversPosts(right, { vw, posts }) {
+    const r = vw - U.clamp(right, 0, Math.max(0, vw - PANEL_WIDTH));
+    return r > posts.left && r - PANEL_WIDTH < posts.right;
+  }
+
+  /**
+   * Which of its sizes the panel takes, and where. The page (dom.js, columns): the window's size, the posts' column if X
+   * shows one, and the top of X's own things in the bottom right corner. Yours: pos, the saved place you dragged the
+   * panel to; spots, where you put its other sizes on this visit; open, whether you opened the small one.
+   *   size: 'full', 'narrow' or 'small'     width: px, or null for content.css's
+   *   at: { right, bottom }, or null for content.css's corner     mine: you put it there
+   *   spot: the entry of spots that a drag changes; null when it is saved (what fits a narrow window doesn't fit a wide one)
+   */
+  function placePanel({ vw, vh, posts = null, corner = vh }, { pos = null, spots = {}, open = false } = {}) {
+    // Without a column X is still drawing the page, or this one is unlike the others: go by the window.
+    const room = posts ? vw - posts.right : vw >= WIDE_WINDOW ? Infinity : 0;
+    if (room >= PANEL_WIDTH + PANEL_RIGHT) {
+      // A place that was beside the posts in one window can be on top of them in another.
+      const moved = !!(pos && pos.beside && posts && coversPosts(pos.right, { vw, posts }));
+      const at = moved ? { right: PANEL_RIGHT, bottom: pos.bottom } : pos;
+      return { size: 'full', width: null, at, mine: !!pos && !moved, spot: null };
+    }
+    if (room >= PANEL_MIN_WIDTH + 2 * PANEL_GAP) {
+      const at = spots.narrow || { right: PANEL_GAP, bottom: pos ? pos.bottom : PANEL_BOTTOM };
+      return { size: 'narrow', width: Math.min(PANEL_WIDTH, Math.floor(room) - 2 * PANEL_GAP), at, mine: !!spots.narrow, spot: 'narrow' };
+    }
+    const above = vh - corner; // X's own buttons there
+    if (open) {
+      const from = spots.list || spots.button;
+      return { size: 'small', width: null, at: from || { right: PANEL_GAP, bottom: Math.max(LIST_BOTTOM, above + PANEL_GAP) }, mine: !!from, spot: 'list' };
+    }
+    // Beside the posts if it fits there, else as far over their edge as it can go: that is mostly their margin.
+    const beside = (room - BUTTON_WIDTH) / 2;
+    const at = spots.button || { right: beside >= 6 ? Math.min(BUTTON_EDGE, Math.floor(beside)) : 4, bottom: above ? above + PANEL_GAP : BUTTON_EDGE };
+    return { size: 'small', width: null, at, mine: !!spots.button, spot: 'button' };
+  }
 
   const panel = {
     el: null,
     list: null,
     count: null,
     foot: null,
+    button: null, // all that is left of it when it is small
+    toggle: null, // folds the panel, or closes the opened list
     lastHtml: '',
     dragging: false,
-    placed: false, // dragged somewhere, rather than docked in the corner
+    user: { collapsed: false, pos: null }, // as saved in the settings
+    spots: {}, // where you put it in a window too narrow for the panel: for this visit
+    size: null, // see placePanel
+    at: null,
+    spot: null,
+    placed: false, // you dragged it there, rather than docked by itself
+    open: false, // you opened the small one
+    kept: false, // and dragged the list somewhere: it stays until you close it
+    folded: false,
+    seen: null, // the page as last measured
+    laid: '', // what the last layout was worked out from
 
     mount() {
       if (this.el) return;
@@ -425,6 +488,7 @@
       el.id = 'clout-panel';
       el.setAttribute('aria-label', 'Reply Radar: top posts to reply to');
       el.innerHTML = `
+        <button class="clout-p-open" type="button" aria-expanded="false">${MARK}<span class="clout-p-num"></span></button>
         <div class="clout-p-head" title="Drag to move">
           ${MARK}
           <span class="clout-p-title">Reply Radar</span>
@@ -438,17 +502,24 @@
       this.list = el.querySelector('.clout-p-list');
       this.count = el.querySelector('.clout-p-count');
       this.foot = el.querySelector('.clout-p-foot');
+      this.button = el.querySelector('.clout-p-open');
+      this.toggle = el.querySelector('[data-act="collapse"]');
 
-      el.querySelector('[data-act="collapse"]').addEventListener('click', () => {
+      this.button.addEventListener('click', () => { if (!this.dropped) this.setOpen(true); });
+      this.toggle.addEventListener('click', () => {
+        if (this.size === 'small') {
+          this.setOpen(false);
+          return;
+        }
         const { top } = el.getBoundingClientRect();
         handlers.onCollapse(!el.classList.contains('collapsed'));
         // It is anchored by its bottom edge, so folding a panel that was dragged high up would drop its
         // header down the page, away from the pointer.
         const vh = document.documentElement.clientHeight;
         if (!this.placed || top > vh / 2) return;
-        el.style.bottom = Math.round(vh - top - el.offsetHeight) + 'px';
+        this.at = { ...this.position(), bottom: Math.round(vh - top - el.offsetHeight) };
         this.clampIntoView();
-        handlers.onMove(this.position());
+        this.moved();
       });
       this.list.addEventListener('click', (e) => {
         const li = e.target.closest('li[data-id]');
@@ -459,7 +530,7 @@
           handlers.onFeedback(id, 'down');
           toast.show(`Hidden: @${li.dataset.handle}'s post isn't for you.`, { action: { label: 'Undo', onClick: () => handlers.onFeedback(id, 'clear') } });
         } else {
-          handlers.onSelect(li.dataset.id, li.dataset.handle, e);
+          this.select(li, e);
         }
       });
       // The middle button opens the post in a new tab, as on a link (and doesn't start scrolling the list).
@@ -473,26 +544,87 @@
         if (!li) return;
         e.preventDefault();
         e.stopPropagation();
-        handlers.onSelect(li.dataset.id, li.dataset.handle, e);
+        this.select(li, e);
       });
       this.installDrag(el.querySelector('.clout-p-head'));
-      if (!this.resizing) addEventListener('resize', () => this.clampIntoView());
-      this.resizing = true;
+      this.installDrag(this.button);
+      if (!this.listening) this.listen();
+      this.listening = true;
     },
 
     unmount() {
       this.el?.remove();
-      this.el = null;
-      this.lastHtml = '';
+      Object.assign(this, { el: null, lastHtml: '', spots: {}, size: null, at: null, spot: null, placed: false, open: false, kept: false, folded: false, laid: '' });
+    },
+
+    /** What happens outside the panel: the window changes size, and the opened list is done with. */
+    listen() {
+      let settle = 0;
+      addEventListener('resize', () => {
+        this.clampIntoView();
+        clearTimeout(settle);
+        const [soon, later] = RESIZE_SETTLE_MS;
+        settle = setTimeout(() => {
+          this.relayout();
+          settle = setTimeout(() => this.relayout(), later - soon);
+        }, soon);
+      });
+      // On window, so before the page's own and the tooltip's handlers.
+      addEventListener('click', (e) => {
+        if (!this.open || this.kept || !e.target.closest) return;
+        if (!e.target.closest('#clout-panel, #clout-toast, #clout-catchup')) this.setOpen(false); // Undo is in the toast
+      }, true);
+      addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape' || !this.open || tooltip.pinned || this.el.classList.contains('away')) return;
+        const inside = this.el.contains(e.target);
+        if (this.kept && !inside) return;
+        if (inside) e.stopPropagation();
+        this.setOpen(false);
+      }, true);
+    },
+
+    /** Go to a post in the list. The opened list has done its job then, unless the post went to a tab of its own. */
+    select(li, e) {
+      const article = handlers.onSelect(li.dataset.id, li.dataset.handle, e);
+      if (!article || !this.open || this.kept) return;
+      this.setOpen(false);
+      if (e.type === 'keydown') article.focus({ preventScroll: true }); // X's articles take the focus
+    },
+
+    /** Open the small panel's list over the page, or go back to the button. */
+    setOpen(open) {
+      this.open = open;
+      this.kept = open && !!this.spots.list; // where you put it, it stays
+      this.layout();
+      if (open) handlers.onShow();
     },
 
     position() {
       return { right: parseFloat(this.el.style.right) || 0, bottom: parseFloat(this.el.style.bottom) || 0 };
     },
 
-    installDrag(head) {
-      head.addEventListener('mousedown', (e) => {
-        if (e.button !== 0 || e.target.closest('button')) return;
+    /** With these settings: is it somewhere you put it, rather than docked? */
+    isPlaced(S) {
+      return placePanel(this.seen || NS.dom.columns(document), { pos: S.panelPos, spots: this.spots, open: this.open }).mine;
+    },
+
+    /** You put it where it is now. */
+    moved() {
+      this.at = this.position();
+      this.placed = true;
+      if (this.spot) {
+        this.spots[this.spot] = this.at;
+        if (this.spot === 'list') this.kept = true;
+        return;
+      }
+      const { posts, vw } = this.seen;
+      handlers.onMove({ ...this.at, beside: !!posts && !coversPosts(this.at.right, { vw, posts }) });
+    },
+
+    installDrag(handle) {
+      handle.addEventListener('mousedown', (e) => {
+        const button = e.target.closest('button');
+        if (e.button !== 0 || (button && button !== handle)) return;
         e.preventDefault();
         const el = this.el;
         const rect = el.getBoundingClientRect();
@@ -517,25 +649,68 @@
           removeEventListener('mousemove', move, true);
           removeEventListener('mouseup', up, true);
           this.dragging = false;
-          if (moved) {
-            this.placed = true;
-            handlers.onMove(this.position());
-          }
+          if (!moved) return;
+          this.moved();
+          this.dropped = true; // the click that follows on the button isn't one
+          setTimeout(() => { this.dropped = false; });
         };
         addEventListener('mousemove', move, true);
         addEventListener('mouseup', up, true);
       });
     },
 
+    // Keep all of it on screen, in a window narrower than the one it was dragged in too. It is anchored by
+    // its bottom, so it grows upward as the list fills or expands and could push the header off screen.
     clampIntoView() {
-      if (!this.el) return;
-      const right = parseFloat(this.el.style.right);
-      const bottom = parseFloat(this.el.style.bottom);
+      if (!this.el || !this.at || this.dragging) return;
       const { clientWidth: vw, clientHeight: vh } = document.documentElement;
-      // Keep all of it on screen, in a window narrower than the one it was dragged in too. It is anchored by
-      // its bottom, so it grows upward as the list fills or expands and could push the header off screen.
-      if (Number.isFinite(right)) this.el.style.right = U.clamp(right, 0, Math.max(0, vw - this.el.offsetWidth)) + 'px';
-      if (Number.isFinite(bottom)) this.el.style.bottom = U.clamp(bottom, 0, Math.max(0, vh - this.el.offsetHeight)) + 'px';
+      this.el.style.right = U.clamp(this.at.right, 0, Math.max(0, vw - this.el.offsetWidth)) + 'px';
+      this.el.style.bottom = U.clamp(this.at.bottom, 0, Math.max(0, vh - this.el.offsetHeight)) + 'px';
+    },
+
+    /** Give the panel the size and place that fit the page as it is now. True if its size changed. */
+    layout() {
+      if (!this.el || this.dragging) return false;
+      const page = NS.dom.columns(document);
+      // X swaps the column when you go to another page: until the new one is there, count on the old one.
+      if (!page.posts && this.seen && this.seen.vw === page.vw) page.posts = this.seen.posts;
+      this.seen = page;
+      const from = JSON.stringify([page, this.user, this.spots, this.open]);
+      if (from === this.laid) return false;
+      this.laid = from;
+
+      const { el, button, toggle } = this;
+      const { pos, collapsed } = this.user;
+      const next = placePanel(page, { pos, spots: this.spots, open: this.open });
+      const changed = next.size !== this.size;
+      const small = next.size === 'small';
+      if (!small) this.open = this.kept = false;
+      this.size = next.size;
+      this.at = next.at;
+      this.spot = next.spot;
+      this.placed = next.mine;
+      this.folded = !small && collapsed;
+
+      const at = el.contains(document.activeElement) ? document.activeElement : null;
+      el.classList.toggle('small', small && !this.open);
+      el.classList.toggle('open', this.open);
+      el.classList.toggle('collapsed', this.folded);
+      const label = small ? 'Close the list' : collapsed ? 'Expand the panel' : 'Collapse the panel';
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('aria-expanded', String(!this.folded));
+      toggle.title = small ? 'Close' : collapsed ? 'Expand' : 'Collapse';
+      el.style.width = next.width && !this.folded ? next.width + 'px' : '';
+      el.style.setProperty('--clout-p-bottom', this.open ? Math.max(LIST_BOTTOM, page.vh - page.corner + PANEL_GAP) + 'px' : '');
+      el.style.right = el.style.bottom = '';
+      this.clampIntoView();
+      // Whoever was in it with the keyboard stays in it.
+      if (at && !at.getClientRects().length && el.getClientRects().length) (small && !this.open ? button : toggle).focus({ preventScroll: true });
+      return changed;
+    },
+
+    /** The page may have changed around it. */
+    relayout() {
+      if (this.layout()) handlers.onShow(); // the list isn't kept up to date while it is small
     },
 
     /** hidden: keep it off the page for now (setup, X's photo viewer, a dialog of X's). */
@@ -547,25 +722,17 @@
       this.mount();
       syncTheme();
       this.el.classList.toggle('away', hidden);
-      this.el.classList.toggle('collapsed', S.panelCollapsed);
-      const btn = this.el.querySelector('[data-act="collapse"]');
-      btn.setAttribute('aria-label', S.panelCollapsed ? 'Expand the panel' : 'Collapse the panel');
-      btn.setAttribute('aria-expanded', String(!S.panelCollapsed));
-      btn.title = S.panelCollapsed ? 'Expand' : 'Collapse';
-      if (this.dragging) return;
-      this.placed = !!S.panelPos;
-      if (S.panelPos) {
-        this.el.style.right = S.panelPos.right + 'px';
-        this.el.style.bottom = S.panelPos.bottom + 'px';
-        this.clampIntoView();
-      } else {
-        this.el.style.right = '';
-        this.el.style.bottom = '';
-      }
+      this.user = { collapsed: S.panelCollapsed, pos: S.panelPos };
+      this.layout();
     },
 
     update(items, meta) {
-      if (!this.el) return;
+      if (!this.el || this.folded) return;
+      const good = meta.candidates ? U.countOf(meta.candidates, 'post', 'posts') + ' worth a reply' : 'no posts worth a reply yet';
+      this.button.lastChild.textContent = meta.candidates > 99 ? '99+' : meta.candidates || '';
+      this.button.setAttribute('aria-label', `Reply Radar: ${good}. Open the list`);
+      this.button.title = `Reply Radar: ${good}`;
+      if (this.size === 'small' && !this.open) return;
       this.count.textContent = meta.candidates ? `Top ${items.length} of ${meta.candidates}` : '';
       let html;
       if (!items.length) {
@@ -816,7 +983,7 @@
 
   // tooltip is exported for tests/harness.html, which uses it to pin a badge's details.
   NS.ui = {
-    decorate, undecorate, removeAll, flash, panel, tooltip, catchup, installTooltipHandlers, setHandlers,
+    decorate, undecorate, removeAll, flash, panel, placePanel, tooltip, catchup, installTooltipHandlers, setHandlers,
     addCopyButton, removeCopyButtons, installCopyHandlers, watchTheme, dropTheme, explainBadges, say,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
