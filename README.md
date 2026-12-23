@@ -92,7 +92,7 @@ Everything is adjustable later under **Insights → Settings**: your handle, fol
 - **Click a badge** to pin it and teach it: **More like this**, **Not for me** (also hides the post), **Favorite** or **Ignore** the author. A second click takes each of them back.
 - **Dimming** fades posts below the threshold (25 by default) so good ones stand out.
 - **The Reply Radar panel** ranks the best posts you've scrolled past. Click one to jump to it (Ctrl/⌘-click opens it in a new tab); drag the header to move it. In a window too narrow for it, it shrinks to a small button with the number of posts worth a reply: click it for the list, and pick a post, click elsewhere or press Escape to put it away. One slot may be a *Wildcard*, a decent post of a kind you rarely reply to, so the model keeps learning.
-- **The camera button** at the end of each post's action bar copies the post as a PNG, drawn in the tab from what X already loaded, without Reply Radar's badge. The picture shows what the timeline shows: open a post first if X cuts it off with **Show more**.
+- **The camera button** at the end of each post's action bar copies the post as a PNG, drawn in the tab from what X already loaded, without Reply Radar's badge. If X cuts a long post off, it presses X's own **Show more** first, so the picture has all of the text; the post stays unfolded on the page. A quoted post is copied as far as X shows it.
 
 The badges, panel and tooltip follow X's Light, Dim or Lights out theme. Every piece can be switched off in the popup or in Settings.
 
@@ -128,7 +128,7 @@ Fresh posts from bigger accounts with few replies score highest; posts whose aud
 
 ## Privacy
 
-- **Read-only.** Reply Radar reads the data X already sends your browser to show your timeline, profile and notifications. It makes no extra requests to X (copying a post as an image re-reads the pictures and fonts X is already showing, and the panel shows the authors' profile pictures), and never posts, likes, follows or messages. The only automation is the optional import, which scrolls your own profile at a reading pace while you watch.
+- **Read-only.** Reply Radar reads the data X already sends your browser to show your timeline, profile and notifications. It makes no extra requests to X (copying a post as an image re-reads the pictures and fonts X is already showing, and the panel shows the authors' profile pictures), and never posts, likes, follows or messages. The only automation is the optional import, which scrolls your own profile at a reading pace while you watch, and the camera button, which unfolds a cut-off post with X's own **Show more** when you copy it.
 - **Local.** Everything is stored in your browser's extension storage. There's no server, account, analytics or telemetry; nothing is sent anywhere. Firefox's manifest declares that no data is collected. (If you installed the `.xpi` from GitHub, Firefox checks this project's releases for updates; nothing of yours goes with that request.)
 - **Yours.** **Settings → Data → Export backup** saves everything to a JSON file; **Restore a backup** loads it in any supported browser. Browser storage doesn't sync between computers, so use a backup to move your data. **Settings → Delete or reset → Delete everything** starts over as if just installed.
 - **Permissions:** `storage` and `unlimitedStorage` (for the local logs, usually a few MB), and access to `x.com` and `twitter.com` only.
