@@ -1,15 +1,32 @@
 // On a fresh install it opens the insights page on its welcome screen, which asks what you post about and offers to
-// import your history from X before anything else (see options.js, welcome). And it stores what an X page can't be
-// sure to get done itself, because you may close it the next moment.
+// import your history from X before anything else (see options.js, welcome). And it stores what an X page may not get
+// done itself, because you can close it the next moment.
 // Firefox's browser namespace provides promises; older Chromium uses chrome.
 const ext = globalThis.browser ?? globalThis.chrome;
 // Firefox loads these by the manifest.
 if (typeof importScripts === 'function') importScripts('shared/util.js', 'shared/settings.js');
 
+// Changes made quickly one after another are stored in one go: they can all have been waiting for this script to start,
+// and the page has stored the last of them itself by now.
+const TOGETHER_MS = 50;
+let waiting = null; // { patch, saved: a promise }
+function saveSettings(patch) {
+  if (waiting) Object.assign(waiting.patch, patch);
+  else {
+    const all = { ...patch };
+    const saved = new Promise((resolve) => setTimeout(resolve, TOGETHER_MS)).then(() => {
+      waiting = null;
+      return Clout.settings.save(all);
+    });
+    waiting = { patch: all, saved };
+  }
+  return waiting.saved;
+}
+
 /** Messages from X pages: true once it is stored. */
 const REQUESTS = {
   putAside: (edits) => ext.storage.local.set(edits), // edits you would miss (shared/edits.js), under keys of their own
-  saveSettings: (patch) => Clout.settings.save(patch),
+  saveSettings,
 };
 ext.runtime.onMessage.addListener((message, sender, respond) => {
   const [name] = Object.keys(message || {});
