@@ -280,7 +280,7 @@
   // follows the long diagonal valley in which T and k trade off. It moves to the best
   // point while that lowers the loss, halves both steps only when nothing does, and
   // stops once both steps are below `minStep`.
-  function search(X, from, to, stride, start, sT, sk, minStep, tab) {
+  function* search(X, from, to, stride, start, sT, sk, minStep, tab) {
     const loss = (lnT, k) => pairLoss(fillTable(tab, X, lnT, k), X, from, to, stride);
     // v[(a + 1) * 3 + (b + 1)] = loss at (lnT + a*sT, k + b*sk), a = ln T offset, b = k offset:
     //   v[0] (-1,-1)  v[1] (-1, 0)  v[2] (-1,+1)
@@ -320,16 +320,17 @@
         sT /= 2;
         sk /= 2;
       }
+      yield;
     }
     return best;
   }
 
   // Refine a grid point on pairs from..to. Big sets are searched on an evenly spaced
   // subsample first, then polished on every pair starting from smaller steps.
-  function refine(X, from, to, start, tab) {
+  function* refine(X, from, to, start, tab) {
     const stride = Math.max(1, Math.ceil((to - from) / COARSE_PAIRS));
-    let best = search(X, from, to, stride, start, D_LNT, K_STEP, stride > 1 ? POLISH_STEP : MIN_STEP, tab);
-    if (stride > 1) best = search(X, from, to, 1, best, 2 * POLISH_STEP, 2 * POLISH_STEP, MIN_STEP, tab);
+    let best = yield* search(X, from, to, stride, start, D_LNT, K_STEP, stride > 1 ? POLISH_STEP : MIN_STEP, tab);
+    if (stride > 1) best = yield* search(X, from, to, 1, best, 2 * POLISH_STEP, 2 * POLISH_STEP, MIN_STEP, tab);
     return { T: Math.round(Math.exp(best.lnT) * 10) / 10, k: Math.round(best.k * 1000) / 1000, pairs: to - from };
   }
 
@@ -339,7 +340,7 @@
    * logs that pass uses an evenly spaced subsample of ~COARSE_PAIRS pairs. Each
    * target is then refined on all of its own pairs.
    */
-  function fitShapes(X) {
+  function* fitShapes(X) {
     const nSeg = X.off.length - 1;
     const stride = Math.max(1, Math.ceil(X.n / COARSE_PAIRS));
     const tab = new Float64Array(TABLE_N);
@@ -357,26 +358,29 @@
         }
         if (G < best[nSeg].L) best[nSeg] = { lnT, k, L: G };
       }
+      yield;
     }
-    return {
-      global: refine(X, 0, X.n, best[nSeg], tab),
-      buckets: BUCKETS.map((_, b) => {
-        const from = X.off[b];
-        const to = X.off[b + 1];
-        return to - from >= MIN_BUCKET_PAIRS ? refine(X, from, to, best[b], tab) : null;
-      }),
-    };
+    const global = yield* refine(X, 0, X.n, best[nSeg], tab);
+    const buckets = [];
+    for (let b = 0; b < BUCKETS.length; b++) {
+      const from = X.off[b];
+      const to = X.off[b + 1];
+      buckets.push(to - from >= MIN_BUCKET_PAIRS ? yield* refine(X, from, to, best[b], tab) : null);
+    }
+    return { global, buckets };
   }
 
   /**
    * Learn the view curve and reach per follower bucket from the sample log.
    * fallbackT (the lifespanMin setting) is the time constant used while the shape
    * isn't fitted, the same one F() and project() fall back to.
+   * A generator, for a page to do it a little at a time (U.finish).
    */
-  function fit(tracks, { now, fallbackT } = {}) {
+  function* fitSteps(tracks, { now, fallbackT } = {}) {
     const list = Object.values(tracks || {});
     const X = collectPairs(list);
-    const fits = X.n >= MIN_PAIRS ? fitShapes(X) : null;
+    yield;
+    const fits = X.n >= MIN_PAIRS ? yield* fitShapes(X) : null;
     const shape = fits
       ? { method: 'fitted', ...fits.global }
       : { method: 'default', T: null, k: null, pairs: X.n };
@@ -414,6 +418,7 @@
       }),
     };
   }
+  const fit = (tracks, opts) => U.finish(fitSteps(tracks, opts));
 
   // --- Using a model --------------------------------------------------------------
 
@@ -488,6 +493,6 @@
     };
   }
 
-  NS.curves = { addSample, excess, prune, fit, F, reachRate, defaultReachRate, project, summary, BUCKETS };
+  NS.curves = { addSample, excess, prune, fit, fitSteps, F, reachRate, defaultReachRate, project, summary, BUCKETS };
   if (typeof module === 'object' && module.exports) module.exports = NS.curves;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

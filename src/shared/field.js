@@ -95,8 +95,9 @@
    * Fit share, competition exponent and Premium factor to the stored rows.
    * @param F  (ageMin, followers) => cumulative fraction of lifetime views, (0, 1]
    * @param S  settings: { replyShare, competitionExp, premiumCompetitionFactor, competitionK }
+   * A generator, for a page to do it a little at a time (U.finish).
    */
-  function fit(store, F, S) {
+  function* fitSteps(store, F, S) {
     const K = S.competitionK;
     const s0 = S.replyShare;
     const a0 = S.competitionExp;
@@ -109,7 +110,9 @@
     const ps = new Uint8Array(vals.length);
     let n = 0;
     let nPrem = 0; // Premium rows with someone ahead: the only ones that say anything about p
+    let seen = 0;
     for (const r of vals) {
+      if (++seen % 2000 === 0) yield;
       if (!r || !(r.rv > 0) || !(r.ra > 0) || !(r.d >= 0) || !finite(r.v) || r.v < 0) continue;
       const fa = F(r.ra, r.rf);
       if (!(fa > 0)) continue;
@@ -159,6 +162,7 @@
     for (const pf of P_GRID) {
       const g = ols(pf);
       if (!best || g.sse < best.sse) best = g;
+      yield;
     }
     if (best.vx < MIN_VAR_X) return fallback(n);
 
@@ -183,6 +187,7 @@
       rmse: Math.sqrt(best.sse / n),
     };
   }
+  const fit = (store, F, S) => U.finish(fitSteps(store, F, S));
 
   /** Compact view of a fit result for storage/display; safe on null. */
   function summary(model) {
@@ -196,6 +201,6 @@
     };
   }
 
-  NS.field = { collect, merge, excess, fit, summary };
+  NS.field = { collect, merge, excess, fit, fitSteps, summary };
   if (typeof module === 'object' && module.exports) module.exports = NS.field;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

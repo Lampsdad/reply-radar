@@ -167,9 +167,20 @@
     return match;
   }
 
+  /**
+   * Run a generator to its end and return its result. The slow model fits are generators that stop every few
+   * milliseconds of work, so that an X tab can do them a little at a time (content/main.js, refit).
+   */
+  function finish(steps) {
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
+    }
+  }
+
   NS.util = {
     snowflakeTime, clamp, median, mean, fmtNum, countOf, fmtAge, fmtAgo, escapeHtml, langName, escapeRe, isPlainObject, normHandle, parseList,
-    foldText, keywordMatcher, WORD_START, WORD_END,
+    foldText, keywordMatcher, WORD_START, WORD_END, finish,
   };
   if (typeof module === 'object' && module.exports) module.exports = NS.util;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
