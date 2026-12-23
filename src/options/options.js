@@ -872,14 +872,14 @@
     if (myHandle && !out.profile && (profile.handleL || '') !== myHandle.toLowerCase()) out.profile = { handleL: myHandle.toLowerCase(), handle: myHandle };
     if (Settings.onboardingPending(onboarding, logged) || importCut()) out.onboarding = { done: true, how: 'restored', at: Date.now() };
     typing = null;
-    await ext.storage.local.set(Data.toStorage(out));
+    await Data.replace(out);
     await reloadAll();
     toast('Backup restored');
   }
 
   $('#reset-learning').addEventListener('click', async () => {
     if (!confirm('Forget the learned view curves, reply visibility, interests, ratings and author stats? Your reply log and settings are kept.')) return;
-    await ext.storage.local.set(Data.toStorage({ curveTracks: {}, threadObs: {}, relevance: Relevance.empty(), authorStats: {} }));
+    await Data.replace({ curveTracks: {}, threadObs: {}, relevance: Relevance.empty(), authorStats: {} });
     await reloadAll();
     toast('Learned models reset');
   });
@@ -895,7 +895,7 @@
     const { whose, kept } = clearing('replyLog');
     if (!confirm(`Delete every logged reply${whose} and the calibration learned from them?${kept} This cannot be undone.`)) return;
     const { replyLog } = await Data.get(['replyLog']);
-    await ext.storage.local.set(Data.toStorage({ replyLog: theirs(replyLog) }));
+    await Data.replace({ replyLog: theirs(replyLog) });
     await reloadAll();
     toast('Reply log cleared');
   });
@@ -906,7 +906,7 @@
     const { postLog, myPosts = {} } = await Data.get(['postLog', 'myPosts']);
     const mine = Learn.forAccount({ postLog, myPosts }, Settings.effectiveMe(S, profile)).myPosts;
     const rest = Object.fromEntries(Object.entries(myPosts).filter(([id]) => !Object.hasOwn(mine, id)));
-    await ext.storage.local.set(Data.toStorage({ postLog: theirs(postLog), myPosts: rest }));
+    await Data.replace({ postLog: theirs(postLog), myPosts: rest });
     await reloadAll();
     toast('Post and quote log cleared');
   });

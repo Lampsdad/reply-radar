@@ -24,6 +24,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   let timerId = 0;
   const writes = [];
   const flushed = [];
+  const aside = []; // edits recorded, by name
   const page = { followers: null, account, viewer, overlay: false, articles: [] };
   const panelUi = { applied: [], updates: [], unmounted: 0, relayouts: 0 };
   const badges = [];
@@ -70,7 +71,14 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
         const after = partsOf(k, data[k]);
         for (const p of Object.keys(before)) if (before[p] !== after[p]) assert.ok(named.includes(p), `an edit of ${k} names what it changes`);
       },
-      flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); }, 
+      // Another tab may have to make it: all of it has to be in what is put aside.
+      record(op, args, ids) {
+        const { key, run } = c.Clout.edits.OPS[op];
+        const copy = JSON.parse(JSON.stringify({ args, ids }));
+        aside.push(op);
+        this.mutate(key, (v) => run(v, copy.args), copy.ids);
+      },
+      flush(keys = ['all']) { flushed.push(...keys); return Promise.resolve(); },
       applyChanges(ch) {
         const changed = Object.keys(ch).filter((k) => k in defaults);
         for (const k of changed) data[k] = structuredClone(ch[k].newValue ?? defaults[k]);
@@ -105,7 +113,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const settle = () => new Promise(setImmediate);
   await settle();
   return {
-    data: store.data, clock, db, writes, flushed, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
+    data: store.data, clock, db, writes, flushed, aside, page, panel: panelUi, badges, catchup: catchupUi, location: c.location, learn: c.Clout.learn,
     event(name) { listeners[name](); },
     // X added something to the page.
     nodesAdded() { onNodes([{ addedNodes: [{ nodeType: 1, classList: { contains: () => false }, closest: () => null }], removedNodes: [] }]); },
@@ -272,12 +280,15 @@ for (const namespace of ['chrome', 'browser']) {
     b.ingest([parent, reply], 'CreateTweet');
     assert.ok(b.data.replyLog[reply.rest_id].snapshot);
     assert.deepEqual([...b.flushed].sort(), ['relevance', 'replyLog']);
-    b.flushed.length = 0;
+    assert.deepEqual(b.aside, ['interest', 'reply'], 'and put aside, in case the page goes first');
+    b.flushed.length = b.aside.length = 0;
     b.ingest([parent, reply]); // a later sighting only refreshes metrics: the usual delayed write
-    assert.deepEqual(b.flushed, []);
+    assert.deepEqual([b.flushed, b.aside], [[], []]);
     b.feedback(parent.rest_id, 'down');
     assert.equal(b.data.relevance.fb[parent.rest_id].v, -1);
-    assert.deepEqual(b.flushed, ['relevance']);
+    assert.deepEqual([b.flushed, b.aside], [['relevance'], ['vote']]);
+    b.feedback(parent.rest_id, 'clear');
+    assert.deepEqual([{ ...b.data.relevance.fb }, b.data.relevance.nNeg], [{}, 0]);
   });
 
   test('a reply first seen in a thread refresh is scored from the parent as it was before you replied', async () => {

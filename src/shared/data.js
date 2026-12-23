@@ -221,7 +221,10 @@
     return now ? absorb(key, now, got[key]) : got[key];
   }
 
-  /** What is stored under these names, whole datasets included. Like storage.get, without the ones that aren't there. */
+  /**
+   * What is stored under these names, whole datasets included. Like storage.get, without the ones that aren't there.
+   * (With few names, edits put aside are not in it yet: see pick.)
+   */
   async function get(keys) {
     // Resolved on use: test harnesses can install their API shim after this module.
     const ext = globalThis.browser ?? globalThis.chrome;
@@ -235,11 +238,16 @@
       const v = read(got, k);
       if (v !== undefined) out[k] = v;
     }
+    // An edit that a closed X tab couldn't save (edits.js) counts, though the next one that opens is yet to make it.
+    for (const [, { op, args }] of NS.edits.lateIn(got)) {
+      const { key, run } = NS.edits.OPS[op];
+      if (keys.includes(key)) run(out[key] || (out[key] = join(key, [])), args);
+    }
     return out;
   }
 
   /** Everything stored, for a backup: whole datasets, and whatever else is there under its own name. */
-  const wholeOf = (got) => pick(got, [...new Set(Object.keys(got).map(keyOf))]);
+  const wholeOf = (got) => pick(got, [...new Set([...Object.keys(got).filter((n) => !NS.edits.isLate(n)).map(keyOf), ...NS.edits.lateIn(got).map(([, e]) => NS.edits.OPS[e.op].key)])]);
 
   /** What to give storage.set to replace whole datasets: every part, so nothing of what was there before stays. */
   function toStorage(values) {
@@ -251,6 +259,13 @@
     return out;
   }
 
-  NS.data = { isSplit, partNames, partsFor, keyOf, join, texts, put, absorb, read, get, pick, wholeOf, toStorage };
+  /** Store these in place of what is there. Edits put aside for those datasets go with what they were for. */
+  async function replace(values) {
+    const ext = globalThis.browser ?? globalThis.chrome;
+    const late = NS.edits.lateIn(await ext.storage.local.get(null)).filter(([, e]) => own(values, NS.edits.OPS[e.op].key));
+    await ext.storage.local.set({ ...toStorage(values), ...Object.fromEntries(late.map(([name]) => [name, null])) });
+  }
+
+  NS.data = { isSplit, partNames, partsFor, keyOf, join, texts, put, absorb, read, get, pick, wholeOf, toStorage, replace };
   if (typeof module === 'object' && module.exports) module.exports = NS.data;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

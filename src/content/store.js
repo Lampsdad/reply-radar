@@ -8,6 +8,9 @@
 // An edit says which entries it touches, so saving reads and writes only the parts of the dataset those are in, and
 // a long list of edits goes in several small writes, for the page not to stall. An edit is always in one write whole.
 //
+// An edit you would miss (shared/edits.js) is also put aside at once, by background.js, for another tab to make if
+// this page goes away before it has saved it.
+//
 // Writes are serialised: one at a time per tab (pump) and one at a
 // time across tabs (Web Lock; all x.com tabs share a lock manager), so no
 // read-modify-write can interleave with another and drop its edits.
@@ -17,6 +20,7 @@
   const ext = globalThis.browser ?? globalThis.chrome;
   const NS = (root.Clout = root.Clout || {});
   const Data = NS.data;
+  const Edits = NS.edits;
 
   const LOCK = 'reply-radar-store';
   const WRITER_KEY = '__rrWriter'; // stored with every write so a tab can tell its own writes apart
@@ -101,6 +105,7 @@
   // About how much text one write moves. It bounds how long a write can hold up a page, this one's or another tab's.
   const WRITE_CHARS = 250000;
   const CONVERT_AFTER_MS = 3000; // once the page has opened
+  const ADOPT_AFTER_MS = 3000; // how long another tab's edit may lie aside before this one makes it
 
   /**
    * @param defaults  { [key]: initial value }. The order is the one they are saved in when several are due.
@@ -109,13 +114,18 @@
   function createStore({ defaults, delays = {}, defaultDelay = 3000 }) {
     const order = Object.keys(defaults);
     const data = {};
-    const pending = {}; // edits not yet being written: { n, fn, at: the parts it touches }
+    // Edits not yet being written: { n, fn, at: the parts it touches }, and of one that was put aside, late: the storage
+    // key it is under, theirs: it is another tab's, so it counts only as long as it is there.
+    const pending = {};
     const timers = {};
     const due = new Set(); // datasets to be saved now
     const old = new Set(); // datasets (also) stored the way versions up to 1.6.1 did, to be converted
     const sizes = new Map(); // length of each stored part
     const unseen = new Map(); // our own writes whose change event hasn't arrived, by seq
     const heard = {}; // change events per dataset
+    const taken = new Set(); // edits put aside that are among ours, or were: by their storage key
+    const settled = new Set(); // those of them that are saved or dropped
+    const others = new Map(); // other tabs' edits put aside, by storage key: the timer after which we make them
     let early = []; // change events from before the data was loaded; null after that
     let write = null; // the write under way: { key, edits, parts, seq once handed to the browser, ... }
     let running = false;
@@ -145,6 +155,8 @@
       measure(got, Object.keys(got));
       const missed = early;
       early = null;
+      clearAside(Object.keys(got).filter((n) => Edits.isLate(n) && !got[n]));
+      adoptLate(Edits.lateIn(got));
       for (const changes of missed) applyChanges(changes); // at worst already in what was read
       return data;
     }
@@ -164,6 +176,64 @@
       const at = !Data.isSplit(key) ? [key] : ids ? Data.partsFor(key, ids) : Data.partNames(key);
       (pending[key] = pending[key] || []).push({ n: ++count, fn, at });
       if (!timers[key] && !due.has(key)) timers[key] = setTimeout(() => flush([key]), delays[key] ?? defaultDelay);
+    }
+
+    /**
+     * An edit you would miss, by its name in shared/edits.js. ids as for mutate. background.js puts it aside at once:
+     * what is sent there arrives even if this page is gone a moment later. The caller sees to the saving (flush).
+     */
+    function record(op, args, ids) {
+      const { key, run } = Edits.OPS[op];
+      mutate(key, (v) => run(v, args), ids);
+      const e = pending[key][pending[key].length - 1];
+      e.late = `${Edits.PREFIX}${TAB_ID}:${e.n}`;
+      taken.add(e.late);
+      putAside(e, { at: Date.now(), op, args, ids });
+    }
+
+    async function putAside(e, edit) {
+      if (!alive()) return;
+      const aside = { [e.late]: edit };
+      try {
+        if (await ext.runtime.sendMessage({ putAside: aside })) return;
+      } catch (_) { /* nobody there: do it here */ }
+      e.unsure = true;
+      try { if (!settled.has(e.late)) await ext.storage.local.set(aside); } catch (_) { /* extension reloaded */ }
+    }
+
+    /** These are done with: whatever is still stored of them goes, now or when it gets there (heardOf). */
+    function clearAside(names) {
+      if (!names.length) return;
+      for (const n of names) settled.add(n);
+      if (alive()) Promise.resolve(ext.storage.local.remove(names)).catch(() => {}); // else the next page that opens does
+    }
+
+    /** Make edits that another tab put aside and can't make itself any more, as they come from Edits.lateIn. */
+    function adoptLate(edits) {
+      const keys = new Set();
+      for (const [name, { op, args, ids }] of edits) {
+        const { key, run } = Edits.OPS[op];
+        if (taken.has(name) || !own(key)) continue;
+        taken.add(name);
+        mutate(key, (v) => run(v, args), ids);
+        Object.assign(pending[key][pending[key].length - 1], { late: name, theirs: true });
+        keys.add(key);
+      }
+      if (keys.size) flush([...keys]);
+    }
+
+    /** The storage of an edit put aside has changed. */
+    function heardOf(name, edit) {
+      clearTimeout(others.get(name));
+      others.delete(name);
+      if (!edit) return;
+      if (settled.has(name)) clearAside([name]); // it got there after the save that has it in it
+      else if (!taken.has(name)) {
+        others.set(name, setTimeout(() => {
+          others.delete(name);
+          adoptLate(Edits.lateIn({ [name]: edit }));
+        }, ADOPT_AFTER_MS));
+      }
     }
 
     const waits = (key) => !!(pending[key] && pending[key].length) || old.has(key);
@@ -204,6 +274,7 @@
         if (write.edits.length || old.has(key)) {
           try {
             if (alive()) await save(write, () => since !== visit);
+            if (since === visit) clearAside(write.edits.filter((e) => e.late).map((e) => e.late));
           } catch (err) {
             console.debug('[Reply Radar] could not save', err);
           }
@@ -244,9 +315,10 @@
     async function save(w, left) {
       const { key } = w;
       const split = Data.isSplit(key);
+      const late = w.edits.filter((e) => e.late).map((e) => e.late);
       await lockedRun(async () => {
         for (;;) {
-          const got = await ext.storage.local.get(split ? [key, ...w.parts] : [key]);
+          const got = await ext.storage.local.get(split ? [key, ...w.parts, ...late] : [key, ...late]);
           if (left() || w.dropped) return;
           const all = split ? Data.partNames(key) : w.parts;
           const convert = split && got[key] != null;
@@ -255,8 +327,10 @@
             continue;
           }
           const v = Data.read(got, key) ?? initial(key);
-          for (const e of w.edits) e.fn(v);
+          // Another tab's that is no longer there has been made by someone else.
+          for (const e of w.edits) if (!e.theirs || got[e.late]) e.fn(v);
           const out = {};
+          for (const n of late) if (got[n]) out[n] = null; // made by this very write, or not at all
           if (split) {
             const { texts, strays } = Data.texts(key, v, w.parts);
             if (strays.length) { // touched more than it said: start over with those parts too
@@ -289,6 +363,8 @@
       if (write && !write.seq) pending[write.key] = [...write.edits, ...(pending[write.key] || [])];
       write = null;
       running = false;
+      // Another tab may have made those put aside meanwhile.
+      for (const e of Object.values(pending).flat()) if (e.late && !e.unsure) e.theirs = true;
       flush();
       if (early) return; // load() is on its way
       for (const key of order) await reread(key, Data.isSplit(key) ? Data.partNames(key) : [key]);
@@ -315,6 +391,7 @@
         const key = Data.keyOf(name);
         if (own(key)) touched.set(key, [...(touched.get(key) || []), name]);
       }
+      if (!early) for (const name of Object.keys(changes)) if (Edits.isLate(name)) heardOf(name, changes[name].newValue);
       if (early) {
         early.push(changes);
       } else if (mine && mine.undo) {
@@ -325,8 +402,8 @@
           const lost = w ? [] : drop(key, (n) => (changes[n] ? changes[n].newValue ?? null : undefined));
           adopt(key, names, Object.fromEntries(names.map((n) => [n, changes[n].newValue])));
           // Parts that a reset left as they were are not in its change event, but unsaved edits of them were dropped.
-          const others = new Set(lost.flatMap((e) => e.at).filter((p) => !names.includes(p)));
-          if (others.size) reread(key, [...others]);
+          const rest = new Set(lost.flatMap((e) => e.at).filter((p) => !names.includes(p)));
+          if (rest.size) reread(key, [...rest]);
         }
         settle();
       }
@@ -367,6 +444,7 @@
         write.edits = [];
         write.dropped = true;
       }
+      clearAside(lost.filter((e) => e.late).map((e) => e.late));
       for (const w of unseen.values()) {
         if (w.key === key) w.undo = Object.fromEntries(w.parts.map((p) => [p, now(p) !== undefined ? now(p) : (w.undo || w.before)[p]]));
       }
@@ -400,7 +478,7 @@
           }
           const back = { [WRITER_KEY]: { tab: TAB_ID, seq: ++seq, keys: [key] } };
           for (const n of ours) {
-            if (n === WRITER_KEY || (n === key && Data.isSplit(key))) continue;
+            if (n === WRITER_KEY || Edits.isLate(n) || (n === key && Data.isSplit(key))) continue;
             back[n] = undo[n] ?? (n === key ? initial(key) : '{}');
           }
           await ext.storage.local.set(back);
@@ -417,6 +495,8 @@
         old.delete(key);
       }
       for (const w of unseen.values()) w.wiped = true;
+      for (const timer of others.values()) clearTimeout(timer);
+      others.clear();
       sizes.clear();
       settle();
     }
@@ -425,7 +505,7 @@
       if (document.visibilityState === 'hidden') flush();
     });
 
-    return { data, load, mutate, flush, applyChanges, forget };
+    return { data, load, mutate, record, flush, applyChanges, forget };
   }
 
   NS.store = { createStore, WRITER_KEY };
