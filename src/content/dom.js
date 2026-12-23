@@ -224,7 +224,8 @@
       const r = el.getBoundingClientRect();
       if (r.height > 0 && r.height <= DRAWER_MIN) corner = Math.min(corner, Math.round(r.top));
     }
-    return { vw, vh, posts: right > left ? { left: Math.round(left), right: Math.round(right) } : null, corner: Math.max(0, corner) };
+    const page = { vw, vh, posts: right > left ? { left: Math.round(left), right: Math.round(right) } : null, corner: Math.max(0, corner) };
+    return doc.documentElement.dir === 'rtl' ? { ...page, rtl: true } : page;
   }
 
   /** X's pages without posts, which use their whole width (and the corner the panel sits in) for something else. */

@@ -408,7 +408,9 @@
 
   // ----------------------------------------------------------------- panel --
   // It belongs over X's right column. Where X has too little room beside the posts for it, it is narrower; where it
-  // has none, only a small button is left, and the list opens over the page when you ask for it.
+  // has none, only a small button is left, and the list opens over the page when you ask for it. Where there is no
+  // room for that either, the button is a slim tab on the other side of the posts: X leaves a strip empty between its
+  // menu and what is in them. (So it does at the window's edge, but a scrollbar that floats over the page is there.)
 
   const PANEL_WIDTH = 360; // these three as in content.css
   const PANEL_RIGHT = 24;
@@ -417,6 +419,13 @@
   const PANEL_GAP = 12; // to the posts and to the window's edge, where it is narrower than it could be
   const BUTTON_WIDTH = 40;
   const BUTTON_EDGE = 16;
+  // Measured on x.com, the same at every window size: what is in a post ends 17px before the edges of X's column (an
+  // avatar's ring, which takes clicks, 15px), and X's menu ends 8px before the column.
+  const POST_MARGIN = 17;
+  const TAB_WIDTH = 18; // as in content.css
+  const TAB_INSIDE = 14; // how much of it is over the column
+  const TAB_BOTTOM = 32; // clear of where browsers show a link's address
+  const TAB_CATCH = 40; // a tab dropped this close to its strip goes back into it
   const LIST_BOTTOM = 84; // the opened list stays clear of a message under it
   const WIDE_WINDOW = 1100; // from here on X has room for the panel, whatever it shows
   const RESIZE_SETTLE_MS = [200, 800]; // after a resize X moves its columns a moment later, sometimes in two steps
@@ -429,13 +438,27 @@
 
   /**
    * Which of its sizes the panel takes, and where. The page (dom.js, columns): the window's size, the posts' column if X
-   * shows one, and the top of X's own things in the bottom right corner. Yours: pos, the saved place you dragged the
-   * panel to; spots, where you put its other sizes on this visit; open, whether you opened the small one.
+   * shows one, the top of X's own things in the bottom corner, and rtl: X is laid out from right to left. Yours: pos, the
+   * saved place you dragged the panel to; spots, where you put its other sizes on this visit; open, whether you opened
+   * the small one.
    *   size: 'full', 'narrow' or 'small'     width: px, or null for content.css's
    *   at: { right, bottom }, or null for content.css's corner     mine: you put it there
    *   spot: the entry of spots that a drag changes; null when it is saved (what fits a narrow window doesn't fit a wide one)
+   *   tab: the small one is the slim tab beside the posts
    */
-  function placePanel({ vw, vh, posts = null, corner = vh }, { pos = null, spots = {}, open = false } = {}) {
+  function placePanel({ rtl = false, ...page }, { pos = null, spots = {}, open = false } = {}) {
+    if (!rtl) return dockPanel(page, { pos, spots, open });
+    // Everything the other way round: worked out as if seen in a mirror.
+    const { vw, posts } = page;
+    const turn = (at, width) => at && { ...at, right: vw - at.right - width };
+    const seen = Object.fromEntries(Object.entries(spots).map(([k, at]) => [k, turn(at, SPOT_WIDTH[k] || PANEL_WIDTH)]));
+    const place = dockPanel({ ...page, posts: posts && { left: vw - posts.right, right: vw - posts.left } }, { pos: turn(pos, PANEL_WIDTH), spots: seen, open });
+    if (place.mine) return { ...place, at: place.spot ? spots[place.spot] || spots.button : pos };
+    const width = place.width || (place.tab ? TAB_WIDTH : place.size === 'small' && !open ? BUTTON_WIDTH : Math.min(PANEL_WIDTH, vw - PANEL_RIGHT));
+    return { ...place, at: turn(place.at || { right: PANEL_RIGHT, bottom: PANEL_BOTTOM }, width) };
+  }
+
+  function dockPanel({ vw, vh, posts, corner = vh }, { pos, spots, open }) {
     // Without a column X is still drawing the page, or this one is unlike the others: go by the window.
     const room = posts ? vw - posts.right : vw >= WIDE_WINDOW ? Infinity : 0;
     if (room >= PANEL_WIDTH + PANEL_RIGHT) {
@@ -449,15 +472,23 @@
       return { size: 'narrow', width: Math.min(PANEL_WIDTH, Math.floor(room) - 2 * PANEL_GAP), at, mine: !!spots.narrow, spot: 'narrow' };
     }
     const above = vh - corner; // X's own buttons there
+    const { button } = spots;
+    // Without room for the button it is a tab, unless you put it somewhere else.
+    const tab = !!posts && room + POST_MARGIN < BUTTON_WIDTH + 6 && (!button || button.tab);
     if (open) {
-      const from = spots.list || spots.button;
+      const from = spots.list || (tab ? null : button);
       return { size: 'small', width: null, at: from || { right: PANEL_GAP, bottom: Math.max(LIST_BOTTOM, above + PANEL_GAP) }, mine: !!from, spot: 'list' };
     }
-    // Beside the posts if it fits there, else as far over their edge as it can go: that is mostly their margin.
+    if (tab) {
+      const right = Math.max(0, vw - (posts.left + TAB_INSIDE));
+      return { size: 'small', width: null, tab, at: { right, bottom: button ? button.bottom : TAB_BOTTOM }, mine: false, spot: 'button' };
+    }
+    // In the middle beside the posts, or else as far over their margin as it takes.
     const beside = (room - BUTTON_WIDTH) / 2;
-    const at = spots.button || { right: beside >= 6 ? Math.min(BUTTON_EDGE, Math.floor(beside)) : 4, bottom: above ? above + PANEL_GAP : BUTTON_EDGE };
-    return { size: 'small', width: null, at, mine: !!spots.button, spot: 'button' };
+    const at = button || { right: beside >= 6 ? Math.min(BUTTON_EDGE, Math.floor(beside)) : 4, bottom: above ? above + PANEL_GAP : BUTTON_EDGE };
+    return { size: 'small', width: null, at, mine: !!button, spot: 'button' };
   }
+  const SPOT_WIDTH = { button: BUTTON_WIDTH };
 
   const panel = {
     el: null,
@@ -615,6 +646,12 @@
       if (this.spot) {
         this.spots[this.spot] = this.at;
         if (this.spot === 'list') this.kept = true;
+        if (this.spot === 'button') {
+          // Along its strip the tab stays one. Moved away from it, it is a button, which you can put back.
+          const strip = placePanel(this.seen);
+          this.at.tab = !!strip.tab && Math.abs(strip.at.right - this.at.right) < TAB_CATCH;
+          this.layout();
+        }
         return;
       }
       const { posts, vw } = this.seen;
@@ -693,6 +730,7 @@
 
       const at = el.contains(document.activeElement) ? document.activeElement : null;
       el.classList.toggle('small', small && !this.open);
+      el.classList.toggle('tab', !!next.tab);
       el.classList.toggle('open', this.open);
       el.classList.toggle('collapsed', this.folded);
       const label = small ? 'Close the list' : collapsed ? 'Expand the panel' : 'Collapse the panel';
