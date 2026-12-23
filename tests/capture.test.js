@@ -24,7 +24,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
   const writes = [];
   const flushed = [];
   const page = { followers: null, account, viewer, overlay: false, articles: [] };
-  const panelUi = { applied: [], updates: [], unmounted: 0 };
+  const panelUi = { applied: [], updates: [], unmounted: 0, relayouts: 0 };
   const badges = [];
   const catchupUi = { shown: 0, stoppedMoving: 0, messages: [], finished: null, hidden: 0, scrolls: 0, stop: null, asked: null, replaced: null };
   const { profile } = initial;
@@ -73,7 +73,9 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
     decorate(article, rec, res) { badges.push({ id: rec.id, excluded: res.excluded, article }); }, undecorate: noop, removeAll: noop,
     installCopyHandlers: noop, addCopyButton: noop, removeCopyButtons: noop, say(msg) { page.said = msg; }, explainBadges() { page.explained = (page.explained || 0) + 1; },
     panel: {
-      apply(S, { hidden = false } = {}) { panelUi.applied.push({ show: S.showPanel, hidden }); },
+      folded: false, isPlaced: (S) => !!S.panelPos,
+      apply(S, { hidden = false } = {}) { this.folded = S.panelCollapsed; panelUi.applied.push({ show: S.showPanel, hidden }); },
+      relayout() { panelUi.relayouts++; },
       update(items, meta) { panelUi.updates.push({ ids: items.map((x) => x.t.id), ...meta }); },
     },
     catchup: {
@@ -102,6 +104,7 @@ async function makeBrowser(initial = {}, namespace = 'chrome', { pathname = '/ho
     // A storage.onChanged event, e.g. another tab's or the options page's write.
     changed(changes) { onChanged(structuredClone(changes), 'local'); },
     feedback(id, action) { handlers.onFeedback(id, action); },
+    handlers: () => handlers,
     // One round of the timers that are due now (the catch-up schedules its next step each round).
     runOnce() {
       const due = [...timers.values()];
@@ -837,6 +840,23 @@ for (const namespace of ['chrome', 'browser']) {
       b.runTimers();
       assert.equal(b.panel.applied.at(-1).hidden, hidden);
     }
+  });
+
+  test('the panel is checked against the page when X changes it, and when it opens again', async () => {
+    const b = await browser({ replyLog: { 1: { id: '1', createdAt: base } } });
+    b.runTimers();
+    const before = b.panel.relayouts;
+    b.nodesAdded();
+    b.runTimers();
+    assert.equal(b.panel.relayouts, before + 1, 'once per render pass');
+    // Folded, its list isn't kept up to date; opened, it is at once.
+    const updates = b.panel.updates.length;
+    b.handlers().onShow();
+    assert.equal(b.panel.updates.length, updates + 1);
+    b.changed({ settings: { newValue: { ...b.db.settings, panelCollapsed: true } } });
+    b.runTimers();
+    b.handlers().onShow();
+    assert.equal(b.panel.updates.length, updates + 1);
   });
 
   test('the panel leaves out posts scored below the dimming threshold, and says so when none are left', async () => {

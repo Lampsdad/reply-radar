@@ -270,7 +270,7 @@ article.clout-flash::after {
   .clout-tt-actions button[aria-pressed="true"]:hover { background: var(--clout-muted); }
 }
 
-/* ---- panel: floats over X's right column ---- */
+/* ---- panel: floats over X's right column; ui.js (placePanel) moves, narrows or shrinks it where that has no room ---- */
 #clout-panel {
   position: fixed;
   right: 24px;
@@ -310,7 +310,8 @@ article.clout-flash::after {
 .clout-p-btn:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: 2px; }
 #clout-panel.collapsed .clout-p-btn svg { transform: rotate(180deg); }
 .clout-p-list {
-  max-height: min(58vh, 560px, max(120px, 100vh - 264px)); /* the last: all of it fits above those buttons in a low window */
+  /* the last: in a low window all of it fits above its place, with 120px for its header and footer */
+  max-height: min(58vh, 560px, max(120px, 100vh - 120px - var(--clout-p-bottom, 144px)));
   margin: 0;
   padding: 0 6px 6px;
   overflow-y: auto;
@@ -373,6 +374,36 @@ article.clout-flash::after {
 #clout-panel.collapsed .clout-p-count,
 #clout-panel.collapsed .clout-p-foot { display: none; }
 
+/* No room beside the posts: a button the size of a score badge, with the mark over the number of posts worth a reply. */
+#clout-panel.small { width: 40px; border-radius: 12px; }
+#clout-panel.small > :not(.clout-p-open), #clout-panel:not(.small) > .clout-p-open { display: none; }
+.clout-p-open {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 46px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--clout-text);
+  font: 600 12px/14px var(--clout-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 180ms ease;
+}
+.clout-p-open:hover { background: var(--clout-hover); }
+.clout-p-open:focus-visible { outline: 2px solid var(--clout-accent); outline-offset: -2px; }
+.clout-p-open .clout-mark { width: 20px; height: 20px; }
+.clout-p-num:empty { display: none; }
+/* In a narrow window a message is about as wide as the page: it goes above the button. */
+body:has(> #clout-panel.small:not(.away)) > :is(#clout-toast, #clout-catchup) { bottom: 76px; }
+
 /* ---- copy as image: a camera at the end of X's action bar, drawn like X's own icons (an 18.75px glyph whose
    round hover area reaches 8px past it without taking layout space), in X's grey; a check in the good colour once copied ---- */
 .clout-copy { flex: none; align-items: center; margin-left: 12px; }
@@ -414,7 +445,8 @@ article.clout-flash::after {
   left: 50%;
   bottom: 24px;
   z-index: 2147482002;
-  max-width: calc(100vw - 32px);
+  width: max-content; /* from left: 50% it would only get half of a narrow window */
+  max-width: max(50vw, min(480px, 100vw - 32px));
   box-sizing: border-box;
   padding: 10px 14px;
   border: 1px solid var(--clout-border);
@@ -433,7 +465,7 @@ article.clout-flash::after {
 #clout-toast.acts.show { pointer-events: auto; }
 
 @media (prefers-reduced-motion: reduce) {
-  .clout-badge, .clout-p-btn, .clout-tt-actions button, .clout-copy-btn, .clout-copy-btn::before, #clout-toast { transition: none; }
+  .clout-badge, .clout-p-btn, .clout-p-open, .clout-tt-actions button, .clout-copy-btn, .clout-copy-btn::before, #clout-toast { transition: none; }
   article.clout-flash::after { animation: none; } /* the frame still shows, then goes when the class is removed */
 }
 

@@ -202,14 +202,34 @@
       !!doc.querySelector('#layers [aria-modal="true"], #layers [data-testid="mask"]');
   }
 
-  /** Is Grok or Chat open in the bottom right corner? Closed, each is just a round button. */
+  // Grok and Chat in the bottom right corner. Closed, each is just a round button.
+  const DRAWERS = '[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"]';
+  const DRAWER_MIN = 120;
+
+  /** Is Grok or Chat open in the bottom right corner? */
   function drawerOpen(doc) {
-    return [...doc.querySelectorAll('[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"]')].some((el) => el.offsetHeight > 120);
+    return [...doc.querySelectorAll(DRAWERS)].some((el) => el.offsetHeight > DRAWER_MIN);
+  }
+
+  /**
+   * What the panel has to keep clear of: the window (less its scrollbars), the left and right edge of X's column of
+   * posts (null if there is none), and the top of X's own buttons in the bottom right corner (vh if there are none).
+   */
+  function columns(doc) {
+    const { clientWidth: vw, clientHeight: vh } = doc.documentElement;
+    const column = doc.querySelector('[data-testid="primaryColumn"]');
+    const { left = 0, right = 0 } = column ? column.getBoundingClientRect() : {};
+    let corner = vh;
+    for (const el of doc.querySelectorAll(DRAWERS)) {
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.height <= DRAWER_MIN) corner = Math.min(corner, Math.round(r.top));
+    }
+    return { vw, vh, posts: right > left ? { left: Math.round(left), right: Math.round(right) } : null, corner: Math.max(0, corner) };
   }
 
   /** X's pages without posts, which use their whole width (and the corner the panel sits in) for something else. */
   const noPosts = (pathname) => /^\/(?:messages|settings|jobs|compose\/articles|i\/(?:grok|chat|calls|money|flow|jobs|account_analytics|premium\w*))(?:\/|$)/i.test(pathname || '');
 
-  NS.dom = { tweetIdentity, readMetrics, fromArticle, isPromoted, profileFollowers, accountHandle, pageViewer, overlayOpen, drawerOpen, noPosts };
+  NS.dom = { tweetIdentity, readMetrics, fromArticle, isPromoted, profileFollowers, accountHandle, pageViewer, overlayOpen, drawerOpen, columns, noPosts };
   if (typeof module === 'object' && module.exports) module.exports = NS.dom;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

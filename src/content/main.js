@@ -844,6 +844,7 @@
     adoptHandle();
     checkAccount();
     if (panelInTheWay() !== overlay) updatePanel();
+    else UI.panel.relayout(); // another page of X's can have other columns
     const c = ctx();
     const shown = state.shown.size;
     let scored = false;
@@ -918,7 +919,7 @@
   let overlay = false; // something of X's is open that the panel would sit on top of
   // The photo viewer, a dialog, a page without posts, or (unless you moved the panel somewhere else) Grok or Chat in
   // its corner.
-  const panelInTheWay = () => Dom.overlayOpen(document, location.pathname) || Dom.noPosts(location.pathname) || (!state.settings.panelPos && Dom.drawerOpen(document));
+  const panelInTheWay = () => Dom.overlayOpen(document, location.pathname) || Dom.noPosts(location.pathname) || (Dom.drawerOpen(document) && !UI.panel.isPlaced(state.settings));
 
   function updatePanel() {
     if (!state.ready || !state.onPage || timers.orphaned) return;
@@ -926,7 +927,7 @@
     overlay = panelInTheWay();
     const hidden = overlay || holdUi(); // first run: the welcome prompt comes before the panel
     UI.panel.apply(S, { hidden });
-    if (hidden || !S.showPanel || S.panelCollapsed || document.hidden) return;
+    if (hidden || !S.showPanel || UI.panel.folded || document.hidden) return;
     const { items, candidates } = topList(PANEL_SIZE);
     UI.panel.update(items, { candidates, tracked: state.shown.size, models: state.models, note: panelNote() });
   }
@@ -957,14 +958,18 @@
     onMove(pos) {
       saveSettings({ panelPos: pos });
     },
+    // The list is on screen again.
+    onShow: updatePanel,
+    /** Goes to the post on this page and returns it, or opens it in a new tab. */
     onSelect(id, handle, ev) {
       const article = findArticle(id);
       if (article && !ev.metaKey && !ev.ctrlKey) {
         article.scrollIntoView({ block: 'center', behavior: 'smooth' });
         UI.flash(article);
-      } else {
-        window.open(`https://x.com/${encodeURIComponent(handle)}/status/${encodeURIComponent(id)}`, '_blank', 'noopener');
+        return article;
       }
+      window.open(`https://x.com/${encodeURIComponent(handle)}/status/${encodeURIComponent(id)}`, '_blank', 'noopener');
+      return null;
     },
     onFeedback,
   };
