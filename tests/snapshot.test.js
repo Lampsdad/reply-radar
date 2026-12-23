@@ -90,6 +90,78 @@ test('pictures are at least 2x, and get smaller only when a canvas could not hol
   assert.ok(tall < 0.75 && Math.round(100000 * tall) <= 32000, 'thousands of short lines');
 });
 
+// ----------------------------------------------------------- the page's lines
+// A page that sets text in lines of `cols` characters, 20px apart, breaking after spaces (or anywhere in a long word).
+
+function layOut(text, cols, { col = 0, top = -300 } = {}) {
+  const tops = [];
+  let y = top;
+  let x = col;
+  for (const m of text.matchAll(/\n|[^\S\n]+|\S+/g)) {
+    if (m[0] === '\n') { tops[m.index] = y; y += 20; x = 0; continue; }
+    if (/\S/.test(m[0]) && x > 0 && x + m[0].length > cols) { y += 20; x = 0; }
+    for (let i = 0; i < m[0].length; i++) {
+      if (/\S/.test(m[0]) && x >= cols) { y += 20; x = 0; }
+      tops[m.index + i] = y;
+      x++;
+    }
+  }
+  return tops;
+}
+
+function linesOf(text, tops, flow = { mid: null, half: 10 }) {
+  global.document = {
+    createRange: () => ({
+      setStart(_, i) { this.i = i; },
+      setEnd() {},
+      getBoundingClientRect() { return { top: tops[this.i], height: 18 }; },
+    }),
+  };
+  try { return Snap.pageLines({ data: text }, flow); } finally { delete global.document; }
+}
+
+// Regression: in Firefox at 125% or 200% a 25,000-character post came out a line longer in the picture than on the
+// page, and its last line vanished behind the photo below.
+test("a long text gets the page's own line breaks", () => {
+  const text = 'the notebook was right and the sensors were wrong\n\nso we started again';
+  assert.equal(linesOf(text, layOut(text, 20)), 'the notebook was\nright and the\nsensors were wrong\n\nso we started again');
+  assert.equal(linesOf('one line only', layOut('one line only', 40)), 'one line only');
+  const url = 'see example.com/a/very/long/path/that/goes/on/and/on ok';
+  const out = linesOf(url, layOut(url, 16));
+  assert.equal(out.replace(/\s/g, ''), url.replace(/\s/g, ''), 'nothing is lost');
+  assert.ok(out.split('\n').every((l) => l.length <= 16));
+  const ja = '毎朝だれかが気温を手で書きました。'.repeat(4);
+  assert.equal(linesOf(ja, layOut(ja, 12)), ja.match(/.{1,12}/g).join('\n'), 'a language without spaces');
+});
+
+test('a line that starts with the next piece of the text gets its break too', () => {
+  const flow = { mid: 9, half: 10 }; // the piece before ended on the line at 0-18
+  assert.equal(linesOf(' bold words', layOut(' bold words', 40, { top: 0, col: 5 }), flow), ' bold words');
+  assert.equal(linesOf('bold words', layOut('bold words', 40, { top: 20 }), flow), '\nbold words');
+  const at = (top, extra = {}) => ({ localName: 'img', getBoundingClientRect: () => ({ top, height: 18 }), ...extra });
+  const css = { display: 'inline-block', position: 'static' };
+  assert.equal(Snap.startsLine(at(3), css, { mid: 9, half: 10 }), false, 'an emoji on the same line sits a little lower');
+  assert.equal(Snap.startsLine(at(22), css, { mid: 9, half: 10 }), true);
+  assert.equal(Snap.startsLine(at(22), css, { mid: null, half: 10 }), false, 'after a line break in the text itself');
+  const block = { mid: 9, half: 10 };
+  assert.equal(Snap.startsLine(at(40, { localName: 'div' }), { display: 'block', position: 'static' }, block), false);
+  assert.equal(block.mid, null, 'a block is on lines of its own, and so is what follows it');
+});
+
+test('text on one line stays on one line, and longer text gets a little room', () => {
+  const vals = (o) => ({ display: 'block', 'line-height': '20px', 'font-size': '15px', width: '534px', height: '20px', direction: 'ltr', ...o });
+  const one = vals({ display: 'inline-flex', width: '84.05px' }); // a mention
+  assert.equal(Snap.lineCss({ whiteSpace: 'pre-wrap' }, one, null), 'white-space:pre;');
+  assert.equal(Snap.lineCss({ whiteSpace: 'normal' }, vals(), null), 'white-space:nowrap;');
+  const text = vals({ height: '200px' });
+  assert.equal(Snap.lineCss({ whiteSpace: 'pre-wrap' }, text, null), 'width:536px;max-width:none;flex-shrink:0;');
+  const inner = vals({ display: 'inline' });
+  assert.equal(Snap.lineCss({ whiteSpace: 'pre-wrap' }, inner, text), '');
+  assert.equal(inner.flow, text.flow, 'the pieces of a text share its lines');
+  assert.match(Snap.lineCss({ whiteSpace: 'pre-wrap' }, vals({ height: '200px', direction: 'rtl' }), null), /margin-left:-2px;$/);
+  assert.equal(Snap.lineCss({ whiteSpace: 'pre-wrap' }, vals({ '-webkit-line-clamp': '1' }), null), '', 'cut-off text needs to wrap for its "…"');
+});
+
 // ------------------------------------------------------------------ Show more
 
 /** An article like X's, with just what copying asks of it. `quoted` puts a second text into a quoted post. */
