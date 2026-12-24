@@ -8,6 +8,10 @@ name: Release
 # https://addons.mozilla.org/developers/addon/api/key/). The add-on is signed as unlisted: it isn't in
 # Mozilla's store, but the signed .xpi installs permanently and updates itself from this repository's
 # latest release (manifest.json's update_url points at the updates.json attached below).
+#
+# The second job sends the same version to Mozilla's store, with the same credentials. It does nothing until
+# the store has a first version, submitted by hand (docs/store-listing.md). If only that job fails, re-run it
+# alone (Re-run failed jobs): the release is already out.
 on:
   push:
     tags: ['v*']
@@ -79,3 +83,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.xpi dist/*.zip dist/updates.json dist/SHA256SUMS.txt --title "Reply Radar $VERSION" --notes-file notes.md
+
+  store:
+    name: Send to Mozilla's store
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the ZIPs
+        run: python3 scripts/package.py
+      - name: Submit to addons.mozilla.org
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: node scripts/amo-submit.mjs

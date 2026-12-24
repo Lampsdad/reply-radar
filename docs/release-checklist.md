@@ -66,10 +66,12 @@ If anything fails, open an issue with the browser, its version, and what you saw
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md#releasing-maintainers): update `CHANGELOG.md`, set the version in
 `manifest.json` and `package.json`, then push a `vX.Y.Z` tag. The Release workflow has Mozilla sign the
-Firefox add-on and publishes the `.xpi`, the ZIPs and `updates.json`.
+Firefox add-on, publishes the `.xpi`, the ZIPs and `updates.json`, and sends the version to Mozilla's store once
+the add-on is listed there.
 
 ## 4. After publishing
 
 - [ ] The release has `reply-radar-firefox-X.Y.Z.xpi`, both ZIPs, `updates.json` and `SHA256SUMS.txt`.
 - [ ] In Firefox, drag the `.xpi` into a window: it installs without a warning about an unverified add-on, and is still there after a restart.
 - [ ] `about:addons` → gear menu → **Check for Updates** finishes without an error. A Firefox with the previous version installs this one.
+- [ ] Once the add-on is in Mozilla's store: the workflow's **Send to Mozilla's store** job is green, and the version shows up in the [Developer Hub](https://addons.mozilla.org/developers/addons).

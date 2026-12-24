@@ -73,7 +73,6 @@ Everything is plain browser JavaScript, loaded in the order `manifest.json` list
 2. Move the **Unreleased** notes in `CHANGELOG.md` under a new `## x.y.z` heading, and set the same version in `manifest.json` and `package.json`.
 3. Commit, then tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 4. The **Release** workflow runs the tests and the smoke test, builds both ZIPs, has Mozilla sign the Firefox add-on (unlisted, using the `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` repository secrets), and publishes a GitHub release with the signed `.xpi`, both ZIPs, `updates.json` and checksums. That version's changelog section becomes the notes.
+5. The workflow then sends the version to Mozilla's store, once the add-on is listed there. The first version for each store, and every version for the Chrome Web Store, is uploaded by hand: see [docs/store-listing.md](docs/store-listing.md).
 
-5. Upload to the stores, once the add-on is listed there: see [docs/store-listing.md](docs/store-listing.md).
-
-Mozilla signs each version number once. If the workflow fails before the signing step, fix it, delete the tag and push it again. If it fails after signing, don't re-tag: download the signed file from the [Add-on Developer Hub](https://addons.mozilla.org/developers/addons), or release the next patch version.
+Mozilla signs each version number once. If the workflow fails before the signing step, fix it, delete the tag and push it again. If it fails after signing, don't re-tag: download the signed file from the [Add-on Developer Hub](https://addons.mozilla.org/developers/addons), or release the next patch version. If only **Send to Mozilla's store** fails, choose **Re-run failed jobs**: the release itself is out.

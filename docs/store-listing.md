@@ -15,6 +15,8 @@ Mozilla's store gets its own build. It refuses the `update_url` that the self-ho
 
 Both keep the add-on ID, so on AMO the listed version goes under the existing add-on (**Upload New Version → On this site**). People who installed the `.xpi` from GitHub keep getting updates from GitHub.
 
+**Later versions reach AMO by themselves.** Once Mozilla has accepted the first one, the Release workflow submits each new version (`scripts/amo-submit.mjs`) with that version's changelog as its release notes, shortened if it is over AMO's 3,000 characters, and the notes to the reviewer below. Changes to the summary, description or screenshots are still made by hand on AMO. The Chrome Web Store has no such step: upload each version there.
+
 Images: `assets/store/` has five 1280×800 screenshots, numbered in the order to upload them, and the 440×280 tile. They show made-up accounts and example numbers, taken from the test pages in a 1280×800 window (`npm run serve`, then `tests/harness.html?demo`, `?demo&tooltip=0`, and `tests/options-harness.html?shot&show=replies`, `coaching` or `targets`). The icon is `icons/icon128.png`.
 
 ## Text for both
